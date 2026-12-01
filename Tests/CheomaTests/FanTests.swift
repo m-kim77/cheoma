@@ -119,3 +119,22 @@ final class CodeSignatureTests: XCTestCase {
         XCTAssertFalse(CodeSignature.process(getpid(), satisfies: "not a requirement"))
     }
 }
+
+final class FanTemperatureGuardTests: XCTestCase {
+    func testRequiresValidTemperatureBeforeApplying() {
+        var guardState = FanTemperatureGuard()
+        XCTAssertNotNil(guardState.stopReason(readings: [.nan, 0], stopped: true, applying: true))
+        XCTAssertNil(guardState.stopReason(readings: [61], stopped: true, applying: true))
+        XCTAssertNotNil(guardState.stopReason(readings: [60, 89], stopped: true, applying: true))
+        XCTAssertNil(guardState.stopReason(readings: [89], stopped: false, applying: true))
+        XCTAssertNotNil(guardState.stopReason(readings: [96], stopped: false, applying: false))
+    }
+
+    func testOnlyConsecutiveMissingSamplesStopManualControl() {
+        var guardState = FanTemperatureGuard()
+        for sample: [Float] in [[], [61], []] {
+            XCTAssertNil(guardState.stopReason(readings: sample, stopped: true, applying: false))
+        }
+        XCTAssertNotNil(guardState.stopReason(readings: [], stopped: true, applying: false))
+    }
+}

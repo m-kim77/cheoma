@@ -155,7 +155,7 @@ enum DictationPasteKey {
     }
 
     /// ⌘V를 누르고 뗀다. ⌘ 키 자체는 보내지 않고 두 이벤트에 플래그만 단다
-    static func post(keyCode: CGKeyCode) async -> Bool {
+    static func post(keyCode: CGKeyCode, to pid: pid_t) async -> Bool {
         guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else { return false }
@@ -163,9 +163,9 @@ enum DictationPasteKey {
             event.flags = .maskCommand
             event.setIntegerValueField(.eventSourceUserData, value: eventMarker)
         }
-        down.post(tap: .cghidEventTap)
+        down.postToPid(pid)
         try? await Task.sleep(for: .milliseconds(10))
-        up.post(tap: .cghidEventTap)
+        up.postToPid(pid)
         return true
     }
 }
@@ -721,25 +721,33 @@ final class DictationTextInserter {
             if restoring, !clipboard.willRestore, clipboard.mayReadContents {
                 AppLog.write("받아쓰기: 원래 클립보드를 되돌리지 않음 (떠 둘 수 없는 형식 · 크기)")
             }
+            let changeCount = clipboard.pasteboard.changeCount
             try? await Task.sleep(for: pasteDelay)
-            var used = DictationInsertionRoute.commandV
+            var menu: (() async -> AXError)?
             if route == .menuPaste, let item = target.menuPasteItem {
                 let box = AXElementBox(element: item)
-                let error = await Task.detached(priority: .userInitiated) { DictationMenuPaste.press(box.element) }.value
-                if error == .cannotComplete {
-                    // 앱이 바빠 아직 붙여 넣지 않았을 수 있다. 원래 내용을 되돌리면 그것이 붙으므로 받아쓴 글을 남긴다
-                    clipboard.keepWrittenText()
-                    remember(pasted, pid: target.pid)
-                    return .inserted(.menuPaste)
-                }
-                // 누르지 못했으면 ⌘V로 한다
-                if error == .success { used = .menuPaste }
+                menu = { await Task.detached(priority: .userInitiated) { DictationMenuPaste.press(box.element) }.value }
             }
-            if used == .commandV {
-                guard await DictationPasteKey.post(keyCode: DictationPasteKey.current()) else {
-                    clipboard.keepWrittenText()
-                    return .failed("⌘V를 보낼 수 없음")
-                }
+            let used: DictationInsertionRoute
+            let outcome = await DictationPasteExecutor().paste(pid: target.pid, menu: menu) {
+                self.clipboard.pasteboard.changeCount == changeCount
+            }
+            switch outcome {
+            case .pasted(let route): used = route
+            case .menuUnconfirmed:
+                clipboard.keepWrittenText()
+                remember(pasted, pid: target.pid)
+                return .inserted(.menuPaste)
+            case .clipboardChanged:
+                clipboard.keepWrittenText()
+                return .failed("클립보드 내용이 바뀌어 붙여넣기를 중단했습니다")
+            case .focusChanged:
+                return copyOnly(text, reason: "입력 대상을 확인할 수 없어 클립보드에만 복사했습니다")
+            case .secure:
+                return copyOnly(text, reason: "보안 입력으로 바뀌어 클립보드에만 복사했습니다", concealed: true)
+            case .keyFailed:
+                clipboard.keepWrittenText()
+                return .failed("⌘V를 보낼 수 없음")
             }
             // 앱이 바빠 보낸 ⌘V를 늦게 읽을 수 있거나 글 칸이 아니라 붙지 않았을 수 있으면, 되돌리지 않고 받아쓴 글을 남긴다
             // (되돌린 뒤에 읽으면 원래 내용이 붙고, 붙지 않았으면 받아쓴 글을 직접 ⌘V 할 수 있게)

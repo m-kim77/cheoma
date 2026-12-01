@@ -160,3 +160,21 @@ final class GraphClockTests: XCTestCase {
         task.cancel()
     }
 }
+
+final class StatsHistoryFileTests: XCTestCase {
+    func testFinalSaveFinishesAfterQueuedSnapshots() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let queue = DispatchQueue(label: "history-file-test")
+        let file = StatsHistoryFile(url: url, queue: queue)
+        var history = StatsHistory()
+        for second in 0..<3600 { history.record(.cpu, 0.1, at: Double(second)) }
+        for _ in 0..<4 { file.save(history, synchronously: false) }
+        history.record(.cpu, 0.9, at: 3600)
+        file.save(history, synchronously: true)
+        // 반환 후 남은 쓰기가 있었다면 그것까지 반영한 파일을 확인한다.
+        queue.sync {}
+        let saved = try PropertyListDecoder().decode(StatsHistory.self, from: Data(contentsOf: url))
+        XCTAssertEqual(saved[.cpu].points(since: 3600).last?.value, 0.9)
+    }
+}

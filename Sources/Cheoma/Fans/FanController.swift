@@ -322,6 +322,7 @@ final class FanController: ObservableObject {
                 guard let self, count == self.applyCount else { return }
                 if let error {
                     self.fail(error)
+                    if rpms != nil { self.apply(nil) }
                 } else if rpms != nil {
                     self.scheduleVerification()
                 }
@@ -469,17 +470,17 @@ final class FanController: ObservableObject {
         guard appliedRPMs != nil else { return }
         let count = applyCount
         let proxy = remoteProxy { [weak self] error, failed in self?.connectionFailed(error, on: failed) }
-        proxy?.keepAlive { [weak self] isManual, overheated in
-            Task { @MainActor in self?.helperReported(isManual: isManual, overheated: overheated, applyCount: count) }
+        proxy?.keepAliveWithSafetyReason { [weak self] isManual, safetyReason in
+            Task { @MainActor in self?.helperReported(isManual: isManual, safetyReason: safetyReason, applyCount: count) }
         }
     }
 
-    private func helperReported(isManual: Bool, overheated: Bool, applyCount count: Int) {
+    private func helperReported(isManual: Bool, safetyReason: String?, applyCount count: Int) {
         // 그사이 새 설정을 보냈으면 이 답은 그 전 상태라 무시한다 (새 설정을 받은 도우미는 다시 수동이다)
         guard !isManual, appliedRPMs != nil, count == applyCount else { return }
-        if overheated {
-            // 같은 설정을 바로 다시 걸면 또 한계에 닿으니 자동으로 두고 알린다
-            fail("CPU 온도가 \(Int(FanHelper.thermalLimit))°C(멈춤 시 \(Int(FanHelper.stoppedThermalLimit))°C)를 넘어 자동으로 되돌렸습니다.")
+        if let safetyReason {
+            fail(safetyReason)
+            apply(nil)
         } else {
             AppLog.write("팬: 도우미가 자동으로 되돌려 둔 것을 확인, 다시 적용함")
             appliedRPMs = nil

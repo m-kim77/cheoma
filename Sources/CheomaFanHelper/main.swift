@@ -24,8 +24,9 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
     private var isManual = false
     /// 멈춘 팬이 있으면 더 낮은 온도에서 자동으로 되돌린다
     private var isStopped = false
-    /// 마지막으로 자동으로 되돌린 이유가 온도 한계였는지 (앱이 같은 설정을 바로 다시 걸지 않게 알려 준다)
-    private var overheated = false
+    /// 앱이 자동 제어를 확인할 때까지 보호 사유를 보관하고 새 수동 요청을 막는다
+    private var safetyReason: String?
+    private var temperatureGuard = FanTemperatureGuard()
     /// 되돌리기에 실패해서 다시 시도해야 하는 이유
     private var pendingRestore: String?
     /// 마지막 keepAlive 시각. 잠자는 동안 멈추는 시계(uptime)라 깨어난 직전에 시간이 지났다고 착각하지 않는다
@@ -50,8 +51,11 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
             guard let smc else { return reply("SMC를 열 수 없습니다.") }
             guard !fans.isEmpty else { return reply("이 Mac에서 팬을 찾을 수 없습니다.") }
             guard let rpms, !rpms.isEmpty else {
-                return reply(restoreAutomatic(reason: "앱 요청") ? nil : "팬을 자동으로 되돌리지 못해 다시 시도하는 중입니다.")
+                let restored = restoreAutomatic(reason: "앱 요청")
+                if restored { safetyReason = nil }
+                return reply(restored ? nil : "팬을 자동으로 되돌리지 못해 다시 시도하는 중입니다.")
             }
+            if let safetyReason { return reply(safetyReason) }
             var targets: [Float] = []
             for (index, fan) in fans.enumerated() {
                 let rpm = rpms[min(index, rpms.count - 1)].floatValue
@@ -61,15 +65,22 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
                 }
                 // 0은 멈춤, 그 밖의 값은 이 팬의 최소~최대 안으로
                 let target = rpm <= 0 ? 0 : min(max(rpm, fan.minimum), fan.maximum)
+                targets.append(target)
+            }
+            let stopped = targets.contains(0)
+            if let reason = temperatureStopReason(stopped: stopped, applying: true) {
+                stopForSafety(reason)
+                return reply(reason)
+            }
+            for (index, fan) in fans.enumerated() {
+                let target = targets[index]
                 guard smc.write(fan.modeKey, uint8: 1), smc.write(fan.targetKey, float: target) else {
                     restoreAutomatic(reason: "쓰기 실패")
                     return reply("팬 \(index + 1) 설정에 실패했습니다. (\(fan.modeKey)/\(fan.targetKey))")
                 }
-                targets.append(target)
             }
             isManual = true
-            isStopped = targets.contains(0)
-            overheated = false
+            isStopped = stopped
             pendingRestore = nil
             lastKeepAlive = DispatchTime.now()
             log("수동 " + targets.map { $0 == 0 ? "멈춤" : "\(Int($0))" }.joined(separator: " / ") + " RPM")
@@ -77,11 +88,11 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
         }
     }
 
-    func keepAlive(reply: @escaping @Sendable (Bool, Bool) -> Void) {
+    func keepAliveWithSafetyReason(reply: @escaping @Sendable (Bool, String?) -> Void) {
         queue.async { [self] in
             lastKeepAlive = DispatchTime.now()
             // 되돌리는 중(실패해서 다시 시도 중)이면 앱에는 이미 수동이 아닌 것으로 알린다
-            reply(isManual && pendingRestore == nil, overheated)
+            reply(isManual && pendingRestore == nil, safetyReason)
         }
     }
 
@@ -112,9 +123,8 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
 
     /// queue에서만 호출. 팬 하나라도 되돌리지 못하면 수동 상태로 남겨 두고 watchdog이 다시 시도한다
     @discardableResult
-    private func restoreAutomatic(reason: String, overheated: Bool = false) -> Bool {
+    private func restoreAutomatic(reason: String) -> Bool {
         let failed = fans.indices.filter { smc?.write(fans[$0].modeKey, uint8: 0) != true }
-        if overheated { self.overheated = true }
         guard failed.isEmpty else {
             if pendingRestore == nil {
                 log("자동으로 되돌리지 못함 (팬 \(failed.map { String($0 + 1) }.joined(separator: ", "))): \(reason). 2초마다 다시 시도")
@@ -149,10 +159,19 @@ final class FanService: NSObject, FanHelperProtocol, @unchecked Sendable {
             restoreAutomatic(reason: "앱 응답 없음 (\(Int(silence))초)")
             return
         }
-        let hottest = cpuTemperatureKeys.compactMap { smc?.float($0) }.filter { $0 > 5 && $0 < 130 }.max() ?? 0
-        if Double(hottest) > (isStopped ? FanHelper.stoppedThermalLimit : FanHelper.thermalLimit) {
-            restoreAutomatic(reason: "CPU \(Int(hottest))°C", overheated: true)
+        if let reason = temperatureStopReason(stopped: isStopped, applying: false) {
+            stopForSafety(reason)
         }
+    }
+
+    private func temperatureStopReason(stopped: Bool, applying: Bool) -> String? {
+        let readings = cpuTemperatureKeys.compactMap { smc?.float($0) }
+        return temperatureGuard.stopReason(readings: readings, stopped: stopped, applying: applying)
+    }
+
+    private func stopForSafety(_ reason: String) {
+        safetyReason = reason
+        restoreAutomatic(reason: reason)
     }
 
     private static func discoverFans(_ smc: SMC?) -> [Fan] {

@@ -609,3 +609,46 @@ final class DictationClipboardTests: XCTestCase {
         XCTAssertEqual(empty, .failed("입력할 텍스트 없음"))
     }
 }
+
+@MainActor
+final class DictationPasteExecutorTests: XCTestCase {
+    func testChangedAppPreventsPaste() async {
+        let executor = DictationPasteExecutor(destination: { expected in
+            XCTAssertEqual(expected, 41)
+            return .changed
+        }, postKey: { _ in XCTFail("대상이 바뀐 뒤 키 전송"); return false })
+        let outcome = await executor.paste(pid: 41, menu: nil)
+        XCTAssertEqual(outcome, .focusChanged)
+    }
+
+    func testRechecksSecureInputAfterMenuFailure() async {
+        var checks = 0
+        let executor = DictationPasteExecutor(destination: { _ in
+            checks += 1
+            return checks == 1 ? .ready : .secure
+        }, postKey: { _ in XCTFail("보안 입력에 키 전송"); return false })
+        let outcome = await executor.paste(pid: 41, menu: { .failure })
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(outcome, .secure)
+    }
+
+    func testNewClipboardContentsAreNeverPasted() async {
+        let executor = DictationPasteExecutor(destination: { _ in .ready }, postKey: { _ in
+            XCTFail("다른 클립보드 내용을 붙여넣음")
+            return false
+        })
+        let outcome = await executor.paste(pid: 41, menu: nil, clipboardUnchanged: { false })
+        XCTAssertEqual(outcome, .clipboardChanged)
+    }
+
+    func testMenuFailureFallsBackToOriginalPID() async {
+        var posted: [pid_t] = []
+        let executor = DictationPasteExecutor(destination: { _ in .ready }, postKey: { pid in
+            posted.append(pid)
+            return true
+        })
+        let outcome = await executor.paste(pid: 41, menu: { .failure })
+        XCTAssertEqual(outcome, .pasted(.commandV))
+        XCTAssertEqual(posted, [41])
+    }
+}

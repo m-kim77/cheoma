@@ -52,6 +52,8 @@ final class StatsStore: ObservableObject {
         self.savesHistory = savesHistory
     }
 
+    private lazy var historyFile = StatsHistoryFile(url: Self.historyURL)
+
     private static let historyURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Cheoma/history.plist")
 
@@ -85,16 +87,7 @@ final class StatsStore: ObservableObject {
     /// 앱을 끌 때는 synchronously로 저장을 마치고 끝낸다
     func saveHistory(synchronously: Bool = false) {
         guard savesHistory else { return }
-        let history = self.history
-        let url = Self.historyURL
-        let write: @Sendable () -> Void = {
-            let encoder = PropertyListEncoder()
-            encoder.outputFormat = .binary
-            guard let data = try? encoder.encode(history) else { return }
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
-        }
-        if synchronously { write() } else { DispatchQueue.global(qos: .utility).async(execute: write) }
+        historyFile.save(history, synchronously: synchronously)
     }
 
     private func loadHistory() {
@@ -225,5 +218,27 @@ private final class Sensors: @unchecked Sendable {
 
     func powerSourceChanged() {
         power.powerSourceChanged()
+    }
+}
+
+/// 주기 저장 뒤에 종료 저장을 줄 세워 가장 최근 기록이 마지막에 쓰이도록 한다.
+struct StatsHistoryFile {
+    let url: URL
+    private let queue: DispatchQueue
+
+    init(url: URL, queue: DispatchQueue = DispatchQueue(label: "io.github.m-kim77.cheoma.history", qos: .utility)) {
+        self.url = url
+        self.queue = queue
+    }
+
+    func save(_ history: StatsHistory, synchronously: Bool) {
+        let write: @Sendable () -> Void = { [url] in
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            guard let data = try? encoder.encode(history) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+        if synchronously { queue.sync(execute: write) } else { queue.async(execute: write) }
     }
 }
