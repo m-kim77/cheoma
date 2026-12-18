@@ -147,3 +147,13 @@ enum MenuBarItemScanner {
         return map[identifier]
     }
 }
+
+#if DEBUG
+extension MenuBarItem {
+    /// `--render`용 가짜 아이콘. 누르면 아무 일도 없다
+    static func preview(_ label: String, symbol: String) -> MenuBarItem {
+        MenuBarItem(id: label, pid: 0, appName: label, label: label, frame: .zero, icon: nil, symbol: symbol,
+                    element: AXUIElementCreateApplication(0))
+    }
+}
+#endif

@@ -90,6 +90,7 @@ enum PreviewRenderer {
         }
         model.theme = .basic
 
+        renderHiddenItems(folder: folder)
         renderAgents(model: model, stats: stats, fans: fans, agents: agents, folder: folder)
         renderSettings(model: model, agents: agents, folder: folder)
         checkOverflow(model: model, stats: stats, fans: fans, agents: agents)
@@ -109,6 +110,29 @@ enum PreviewRenderer {
             render(NotchView(model: model, stats: stats, fans: fans, agents: live), to: folder.appendingPathComponent("agents-live-launcher.png"))
             AgentsTab.previewPane = nil
             AgentReplyField.drawsPlaceholderOnly = false
+        }
+    }
+
+    /// 가려진 아이콘 패널: 보통 · 정리 모드, 밝게 · 어둡게. 정리 모드는 ScrollView라 `--window`로 그려야 안이 보인다
+    private static func renderHiddenItems(folder: URL) {
+        let names = ["Unsloth", "Orca Menu Bar", "ChatGPT", "Antigravity", "Notion", "Jolt of Caffeine", "Creative Cloud",
+                     "Rectangle", "AlDente", "Claude", "RunCat Neo"]
+        let hidden = names.map { MenuBarItem.preview($0, symbol: "app.fill") }
+        let visible = ["KakaoTalk", "RunCat Neo", "Spotlight"].map { MenuBarItem.preview($0, symbol: "app") }
+        let canvas = CGSize(width: HiddenItemsView.width + 24, height: 640)
+        for editing in [false, true] {
+            for scheme in [ColorScheme.light, .dark] {
+                // 패널 글자는 시스템 색(primary)이라 SwiftUI 환경값이 아니라 창의 모양(밝게·어둡게)을 따른다
+                NSApp.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+                defer { NSApp.appearance = nil }
+                let model = HiddenItemsModel()
+                model.isPresented = true
+                model.isEditing = editing
+                model.state = .loaded(hidden: hidden, visible: visible)
+                let name = "hidden-\(editing ? "editing" : "normal")-\(scheme == .light ? "light" : "dark").png"
+                render(HiddenItemsView(model: model).frame(width: canvas.width, height: canvas.height).environment(\.colorScheme, scheme),
+                       to: folder.appendingPathComponent(name), canvas: canvas)
+            }
         }
     }
 

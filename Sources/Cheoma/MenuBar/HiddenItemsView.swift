@@ -22,17 +22,16 @@ struct HiddenItemsView: View {
     @ObservedObject var model: HiddenItemsModel
 
     static let width: CGFloat = 360
-    static let tileSize = CGSize(width: 62, height: 60)
-    private let columns = Array(repeating: GridItem(.fixed(tileSize.width), spacing: 8), count: 5)
+    static let tileHeight: CGFloat = 60
+    /// 칸 너비는 남은 폭을 나눠 정한다. 고정 너비면 정리 모드처럼 안쪽 여백이 늘 때 패널보다 넓어져 내용이 왼쪽으로 밀린다
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
 
     var body: some View {
         VStack(spacing: 0) {
             if model.isPresented {
                 content
                     .frame(width: Self.width)
-                    .background(.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.08)))
-                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                    .modifier(SystemPanelSurface(cornerRadius: 18))
                     .transition(.asymmetric(
                         insertion: .scale(scale: 0.85, anchor: .topTrailing).combined(with: .opacity),
                         removal: .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity)
@@ -46,7 +45,6 @@ struct HiddenItemsView: View {
         .background(Color.black.opacity(0.001).onTapGesture { model.onDismiss?() })
         .animation(.spring(response: 0.36, dampingFraction: 0.8), value: model.isPresented)
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.isEditing)
-        .foregroundStyle(.white)
     }
 
     @ViewBuilder
@@ -121,7 +119,7 @@ struct HiddenItemsView: View {
         .foregroundStyle(.secondary)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func section(_ title: String, items: [MenuBarItem], empty: String) -> some View {
@@ -140,7 +138,7 @@ struct HiddenItemsView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func grid(_ items: [MenuBarItem]) -> some View {
@@ -181,8 +179,8 @@ private struct ItemTile: View {
                     .truncationMode(.tail)
                     .foregroundStyle(.secondary)
             }
-            .frame(width: HiddenItemsView.tileSize.width, height: HiddenItemsView.tileSize.height)
-            .background(isHovering ? .white.opacity(0.12) : .white.opacity(0.04),
+            .frame(maxWidth: .infinity, minHeight: HiddenItemsView.tileHeight, maxHeight: HiddenItemsView.tileHeight)
+            .background(Color.primary.opacity(isHovering ? 0.1 : 0.04),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -214,4 +212,35 @@ private struct ItemTile: View {
     private var runningApp: NSRunningApplication? {
         NSRunningApplication(processIdentifier: item.pid)
     }
+}
+
+/// 시스템 모양을 따라가는 패널 바탕. 밝게·어둡게도 시스템 설정을 따른다.
+/// macOS 26부터는 제어 센터와 같은 유리, 그 전에는 메뉴와 같은 흐림 재질
+private struct SystemPanelSurface: ViewModifier {
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(MenuMaterial().clipShape(shape))
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+        }
+    }
+}
+
+/// 창 뒤를 흐리게 비추는 메뉴 재질. 패널은 앞에 나오지 않는 창이라, 흐림이 꺼지지 않게 늘 켜 둔다
+private struct MenuMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .menu
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
