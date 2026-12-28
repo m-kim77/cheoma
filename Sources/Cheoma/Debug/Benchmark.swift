@@ -40,39 +40,95 @@ enum Benchmark {
             stats.showsApps = tab == .apps
             stats.showsFans = tab == .fans || tab == .thermal
             // 열리는 애니메이션이 끝난 뒤부터 잰다
-            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            AppEventLoop.run(for: 1.5)
             measure("\(tab.rawValue) 탭 열림", seconds: seconds)
         }
         if only == nil {
             // 창이 줄어든 뒤에도 배치가 이어지지 않는지
             model.previewClose()
             stats.isDashboardOpen = false
-            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            AppEventLoop.run(for: 1.5)
             measure("다시 닫은 뒤", seconds: seconds)
+            measureMoves(model: model, stats: stats)
         }
         panel.orderOut(nil)
     }
 
     private static func measure(_ name: String, seconds: TimeInterval) {
-        let cpuStart = cpuTime()
-        let wallStart = Date()
-        let drawsStart = TimeGraph.drawCount
-        let layoutsStart = HostingLayoutCounter.count
-        RunLoop.main.run(until: wallStart.addingTimeInterval(seconds))
-        let elapsed = Date().timeIntervalSince(wallStart)
-        let percent = (cpuTime() - cpuStart) / elapsed * 100
-        let draws = Double(TimeGraph.drawCount - drawsStart) / elapsed
-        let layouts = Double(HostingLayoutCounter.count - layoutsStart) / elapsed
+        let start = Counters.now, wallStart = Date()
+        AppEventLoop.run(for: seconds)
+        let elapsed = Date().timeIntervalSince(wallStart), used = Counters.now - start
         print(name.padding(toLength: 14, withPad: " ", startingAt: 0)
-              + String(format: "%6.2f%%   그래프 %5.1f번/초   배치 %7.1f번/초", percent, draws, layouts))
+              + String(format: "%6.2f%%   그래프 %5.1f번/초   배치 %7.1f번/초",
+                       used.cpu / elapsed * 100, used.draws / elapsed, used.layouts / elapsed))
     }
 
-    /// 이 프로세스가 지금까지 쓴 CPU 시간 (모든 스레드, 초)
-    private static func cpuTime() -> Double {
-        var usage = rusage()
-        getrusage(RUSAGE_SELF, &usage)
-        let seconds = { (time: timeval) in Double(time.tv_sec) + Double(time.tv_usec) / 1e6 }
-        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    // MARK: 움직일 때
+
+    private static let moveRepeats = 3
+    /// SwiftUI는 스프링이 멎은 뒤에도 0.3초쯤 더 배치한다. 그것까지 센다
+    private static let moveTail: TimeInterval = 0.5
+
+    /// 펼치고 닫을 때, 마우스가 스쳐 갈 때마다 드는 CPU와 배치 횟수.
+    /// 움직이는 동안의 배치가 화면이 새로 그려지는 횟수(붙어 있는 모니터 주사율의 합)를 크게 넘으면 헛도는 것이다
+    private static func measureMoves(model: NotchModel, stats: StatsStore) {
+        let rates = NSScreen.screens.map { String($0.maximumFramesPerSecond) }.joined(separator: " + ")
+        print("== 움직일 때마다 (\(moveRepeats)번 평균, 화면 주사율 \(rates)Hz)")
+        for tab in [DashboardTab.overview, .agents] {
+            var opening: [Move] = [], closing: [Move] = []
+            for _ in 0..<moveRepeats {
+                opening.append(move { model.previewOpen(tab); stats.isDashboardOpen = true })
+                closing.append(move { model.previewClose(); stats.isDashboardOpen = false })
+            }
+            report("\(tab.rawValue) 펼치기", opening)
+            report("\(tab.rawValue) 닫기", closing)
+        }
+        report("마우스 스침", (0..<moveRepeats).map { _ in
+            move {
+                model.updateMouse(inHotZone: true, inOpenZone: true)
+                // 0.18초 머물면 펼쳐진다
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { model.updateMouse(inHotZone: false, inOpenZone: false) }
+            }
+        })
+    }
+
+    private struct Move {
+        /// 끝까지 쓴 것
+        let total: Counters
+        /// 스프링이 움직이는 동안 초당 배치
+        let layoutsPerSecond: Double
+    }
+
+    private static func move(_ change: () -> Void) -> Move {
+        let start = Counters.now, wallStart = Date()
+        change()
+        AppEventLoop.run(for: NotchView.settlingDuration)
+        let layoutsPerSecond = (Counters.now - start).layouts / Date().timeIntervalSince(wallStart)
+        AppEventLoop.run(for: moveTail)
+        return Move(total: Counters.now - start, layoutsPerSecond: layoutsPerSecond)
+    }
+
+    private static func report(_ name: String, _ moves: [Move]) {
+        let average = { (value: (Move) -> Double) in moves.map(value).reduce(0, +) / Double(max(moves.count, 1)) }
+        print(name.padding(toLength: 14, withPad: " ", startingAt: 0)
+              + String(format: "CPU %.3f초   배치 %5.0f번 (초당 %.0f번)", average(\.total.cpu), average(\.total.layouts), average(\.layoutsPerSecond)))
+    }
+
+    /// 지금까지 쓴 CPU 시간(모든 스레드, 초)과 그래프를 그린 횟수, 창을 배치한 횟수
+    private struct Counters {
+        let cpu, draws, layouts: Double
+
+        @MainActor static var now: Counters {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            let seconds = { (time: timeval) in Double(time.tv_sec) + Double(time.tv_usec) / 1e6 }
+            return Counters(cpu: seconds(usage.ru_utime) + seconds(usage.ru_stime),
+                            draws: Double(TimeGraph.drawCount), layouts: Double(HostingLayoutCounter.count))
+        }
+
+        static func - (end: Counters, start: Counters) -> Counters {
+            Counters(cpu: end.cpu - start.cpu, draws: end.draws - start.draws, layouts: end.layouts - start.layouts)
+        }
     }
 
     /// 센서마다 한 번 읽는 데 걸리는 시간

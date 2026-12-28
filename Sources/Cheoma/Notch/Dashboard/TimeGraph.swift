@@ -63,8 +63,8 @@ struct TimeGraph: View {
         GeometryReader { geo in
             if let clock {
                 // 큰 그래프는 한 포인트 움직일 때마다 다시 그려서 흐르듯 보이게 한다 (긴 구간일수록 덜 자주).
-                // TimelineView는 쓰지 않는다: .animation은 화면 주사율마다 깨어나고, .periodic은 간격이 0.3초쯤보다
-                // 짧으면 창 배치를 쉬지 않고 되풀이해서 1분 구간 그래프 탭이 CPU를 110% 썼다 (macOS 26)
+                // TimelineView는 쓰지 않는다: .animation은 화면 주사율마다 깨어나고, .periodic도 간격이 0.25초보다 짧으면
+                // 화면이 새로 그려질 때마다 창을 다시 배치한다 (1분 구간의 간격은 약 0.19초다)
                 let interval = span / Double(max(geo.size.width, 1))
                 ClockReader(clock: clock) { canvas(now: $0) }
                     .onAppear { clock.interval = interval }

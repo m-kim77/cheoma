@@ -226,7 +226,8 @@ final class NotchWindowTests: XCTestCase {
                 step()
                 for _ in 0..<3 {
                     XCTAssertEqual(canvasOnScreen(notch), canvas)
-                    XCTAssertEqual(try drawnArea(of: notch, opaque: true).midX, Self.screen.midX, accuracy: 1, "\(theme)")
+                    // 카메라 높이의 띠에는 검은 모양만 있다. 그 아래에서는 닫는 동안 글자가 모양보다 늦게 사라져서, 재는 순간에 따라 글자의 폭이 나온다
+                    XCTAssertEqual(try drawnArea(of: notch, opaque: true, height: Self.notchSize.height).midX, Self.screen.midX, accuracy: 1, "\(theme)")
                     settle(0.05, slack: 0)
                 }
             }
@@ -386,9 +387,9 @@ final class NotchWindowTests: XCTestCase {
         return Notch(model: model, panel: panel, canvas: canvas, fitter: fitter)
     }
 
-    /// `delay`가 지나고 그때 잡혀 있던 일까지 끝날 때까지 런루프를 돌린다
+    /// `delay`가 지나고 그때 잡혀 있던 일까지 끝날 때까지 앱과 같은 방식으로 기다린다
     private func settle(_ delay: TimeInterval = NotchWindowTests.shortSettle, slack: TimeInterval = 0.06) {
-        RunLoop.main.run(until: Date().addingTimeInterval(delay + slack))
+        AppEventLoop.run(for: delay + slack)
     }
 
     private func topCenter(_ size: CGSize, widenedBy extra: CGFloat = 0) -> CGRect {
@@ -401,8 +402,8 @@ final class NotchWindowTests: XCTestCase {
     }
 
     /// 그림판 전체(창 밖으로 나간 곳까지)에서 조금이라도 그려진 곳의 화면 자리.
-    /// `opaque`면 진하게 칠한 곳만 (그림자, 한 픽셀보다 얇은 처마 끝은 빼고)
-    private func drawnArea(of notch: Notch, opaque: Bool = false) throws -> CGRect {
+    /// `opaque`면 진하게 칠한 곳만 (그림자, 한 픽셀보다 얇은 처마 끝은 빼고). `height`를 주면 맨 위에서 그만큼만
+    private func drawnArea(of notch: Notch, opaque: Bool = false, height limit: CGFloat = .infinity) throws -> CGRect {
         let threshold: UInt8 = opaque ? 128 : 0
         let bounds = notch.canvas.bounds
         let rep = try XCTUnwrap(notch.canvas.bitmapImageRepForCachingDisplay(in: bounds))
@@ -414,7 +415,7 @@ final class NotchWindowTests: XCTestCase {
         context.draw(try XCTUnwrap(rep.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
         let alpha = UnsafeBufferPointer(start: try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), count: width * height)
         var left = width, right = 0, top = height, bottom = 0
-        for y in 0..<height {
+        for y in 0..<Int(min(CGFloat(height), limit)) {
             let row = alpha[(y * width)..<((y + 1) * width)]
             guard let first = row.firstIndex(where: { $0 > threshold }), let last = row.lastIndex(where: { $0 > threshold }) else { continue }
             left = min(left, first - row.startIndex)

@@ -33,6 +33,8 @@ enum PreviewRenderer {
         let model = NotchModel()
         let fans = FanController()
         let agents = AgentStore.preview()
+        // ImageRenderer는 AppKit 뷰를 그리지 못한다
+        AgentWorkingDot.drawsStill = !CommandLine.arguments.contains("--window")
         model.notchSize = CGSize(width: 220, height: 38)
         model.theme = .basic
         if let index = CommandLine.arguments.firstIndex(of: "--only"), index + 1 < CommandLine.arguments.count {

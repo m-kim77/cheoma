@@ -7,6 +7,7 @@ What changed in each release of Cheoma. Downloads are on the [Releases](https://
 ### Fixed
 
 - **The closed notch covered the top centre of the screen.** Clicks passed through, but its window stayed as large as the open dashboard, so screen automation tools that check which app's window is under a point refused to click there. While closed, the window is now only as large as the notch, or the alert or dictation beside it.
+- **The agents tab kept the CPU busy while a session was working.** The pulsing dot next to "작업 중" (working) made the whole dashboard lay out again on every screen refresh. With the tab open that took up to 16% of a CPU core, now about 1%, and the dot looks the same.
 - **Subscription limits were stale or wrong.** They came only from what terminal sessions leave on disk, so use in the Claude and ChatGPT desktop apps, on the web or on another device never showed, and a limit that had reset was shown as 0% no matter how much you had used since. While the agents tab is open, Cheoma now asks the installed `claude`, `codex` and `agy` for the current numbers. No model is called, and Settings › 에이전트 has a switch to turn it off.
 - A limit whose reset time has passed shows "–" until the new number arrives.
 - The Claude 5-hour limit no longer disappears when its window resets, and an idle session redrawing its status line no longer replaces newer limits with old ones.

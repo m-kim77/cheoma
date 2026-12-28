@@ -279,7 +279,7 @@ Developer options:
 | `--render <folder>` | Save the notch UI as PNGs and check that every tab fits its open size (debug builds, no screen recording permission needed) |
 | `--render <folder> --only live --window` | Draw only the agents tab, with this Mac's real sessions and limits (`agents` and `settings` draw those screens with sample data) |
 | `--usage` | Print the limits the CLIs report, token use, estimated cost and recent sessions |
-| `--bench [seconds] [tab]` | Measure sensor read times, and CPU usage, graph draws and layout passes per state |
+| `--bench [seconds] [tab]` | Measure sensor read times, CPU usage, graph draws and layout passes per state, and the cost of each opening and closing |
 | `--notify "text" [--symbol name] [--color green]` | Show an alert in the running app |
 
 Project layout:

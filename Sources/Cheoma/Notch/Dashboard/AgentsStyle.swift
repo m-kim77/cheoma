@@ -238,7 +238,7 @@ struct AgentArch: Shape {
     }
 }
 
-/// 상태 이름표. 작업 중이면 작은 점이 숨 쉬듯 깜빡인다 (기호 효과라 가볍다)
+/// 상태 이름표. 작업 중이면 작은 점이 숨 쉬듯 깜빡인다
 struct AgentStateChip: View {
     let state: AgentState
 
@@ -246,9 +246,7 @@ struct AgentStateChip: View {
         let color = AgentsStyle.color(state)
         HStack(spacing: 3) {
             if state == .working {
-                Image(systemName: "circle.fill")
-                    .agentsFont(size: 5)
-                    .symbolEffect(.pulse, options: .repeating)
+                AgentWorkingDot(color: color)
             }
             Text(state.title)
                 .lineLimit(1)
