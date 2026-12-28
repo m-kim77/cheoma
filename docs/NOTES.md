@@ -35,7 +35,7 @@
 |---|---|---|
 | CPU | `host_processor_info` | 코어별 tick 차이 |
 | 메모리 | `host_statistics64` | |
-| GPU 사용률 | IOAccelerator `PerformanceStatistics` › `Device Utilization %` | 활성 상태 보기와 같은 값 |
+| GPU 사용률 | IOAccelerator `PerformanceStatistics` › `Device Utilization %` | 활성 상태 보기와 같은 값. **꽉 차 있어도 낮게 나올 때가 있다** (아래) |
 | 네트워크 | sysctl `NET_RT_IFLIST2` | 64비트 카운터. `en*`만 센다 (VPN이 같은 트래픽을 두 번 세지 않도록). 인터페이스마다 따로 뺀다 |
 | 디스크 속도 | IOBlockStorageDriver `Statistics` | 장치(레지스트리 번호)마다 따로 뺀다. 부모가 `…DiskImage…`인 DMG는 빼서 두 번 세지 않는다 |
 | 디스크 여유 | `volumeAvailableCapacityForImportantUsage` | Finder와 같은 기준. 느려서 1분에 한 번 |
@@ -44,6 +44,11 @@
 | 구성요소 전력 | IOReport "Energy Model" (`dlopen`) | CPU·GPU·ANE·메모리(DRAM+DCS+AMCC)·DISP·SoC 기타(AFR+FAB). 단위가 mJ/uJ/nJ로 섞여 있다. 합계는 SMC의 SoC 레일(`PHPS`)과 거의 같다 (M5 Max에서 91.9W / 92.6W). DISP는 디스플레이 컨트롤러뿐이고 백라이트는 안 들어간다 |
 | 온도 | SMC `Tp*`(CPU), `Tg*`(GPU), `TH0x`(SSD), `TB*T`(배터리) | GPU 키는 84개라 고르게 8개만 읽는다 |
 | 팬 | SMC `F{n}Ac` / `F{n}Mn` / `F{n}Mx` | 현재 / 최소 / 최대 RPM |
+
+- **`Device Utilization %`는 믿을 수 없을 때가 있다 (12/28, M5 Max, macOS 26.7.4).** 학습 작업 다섯 개가 GPU를 나눠 쓰는 동안 앱 기록에 10분 넘게 평균 6~17%로 남았는데, 같은 때 GPU 전력은 42~54W로 100%라고 나온 때(43~45W)보다 낮지 않았다. 한 시간 동안 GPU가 35W 넘게 쓴 측정 2,063번 중 36%가 50% 아래로 보였다. 읽는 순간의 값이라 1초 내내 깨어 있던 때에도 100, 0, 100으로 튄다.
+  - 더 정확한 값: IOReport "GPU Stats" › "GPU Performance States" › `GPUPH`에서 `OFF`가 아니었던 시간의 비율. 두 번 읽은 차이라 그 사이 평균이고, 구성요소 전력처럼 `sudo` 없이 읽힌다. 아직 앱에는 넣지 않았다
+  - 프로세스별 GPU 시간은 `ioreg -r -l -c AGXDeviceUserClient`의 `accumulatedGPUTime`(ns) 차이로 알 수 있다. 다른 계정 · 시스템 프로세스 것도 보인다
+  - 전력의 "기타"(시스템 전체 - SoC, 이 맥에서 부하가 클 때 30~40W)는 전압 변환 손실 · 팬 · SSD · 단자에 꽂은 기기 등이다. SMC에 `P`로 시작하는 값이 33개 읽히지만 대부분 이름의 뜻이 공개돼 있지 않다. 화면 밝기로 보이는 `PDBR`(3.3W) 정도만 더 나눌 수 있다
 | 배터리 | AppleSmartBattery 레지스트리 | 10초에 한 번, 충전기를 꽂거나 빼면 바로. 어댑터 정격도 그때 같이 |
 
 - 누적 카운터의 속도(네트워크·디스크)는 장치마다 따로 빼고(`CounterRate`), 줄어든 카운터와 새 장치는 이번엔 0으로 본다. 합계로 빼던 때는 외장 디스크·USB 이더넷을 빼면 UInt64가 거꾸로 넘쳐 1.8e19 B/s가 기록 파일에 남았다 (이 맥의 기록에도 17개 있었다. 불러올 때 100GB/s 넘는 네트워크 값은 지운다).
