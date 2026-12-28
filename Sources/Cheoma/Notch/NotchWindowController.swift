@@ -5,30 +5,24 @@ import SwiftUI
 @MainActor
 final class NotchWindowController {
     private let model: NotchModel
-    private let panel: OverlayPanel
+    private let panel = OverlayPanel(size: .zero)
+    /// panel의 크기와 자리를 지금 그리는 모양에 맞춘다
+    private let fitter: NotchPanelFitter
     /// 누를 수 있는 알림(새 버전)이 떠 있는 동안만 귀 위에 놓는 작은 창.
-    /// 큰 노치 창은 닫혀 있는 동안 클릭을 뒤로 통과시키므로, 알림 모양만큼만 따로 클릭을 받는다
+    /// 노치 창은 닫혀 있는 동안 클릭을 뒤로 통과시키므로, 알림 모양만큼만 따로 클릭을 받는다
     private let alertClickPanel = OverlayPanel(size: .zero)
     private var screen: NSScreen?
     private var monitors: [Any] = []
     private var cancellables = Set<AnyCancellable>()
 
-    /// 펼쳤을 때 그림자까지 들어가도록 여유를 둔 창 크기. 에이전트 탭을 키우면 같이 커진다
-    private var windowSize: CGSize {
-        let open = model.largestOpenSize
-        return CGSize(width: open.width + 60, height: open.height + 40)
-    }
-
     init(model: NotchModel, stats: StatsStore, fans: FanController, agents: AgentStore) {
         self.model = model
-        panel = OverlayPanel(size: CGSize(width: model.largestOpenSize.width + 60, height: model.largestOpenSize.height + 40))
+        let hosting = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: fans, agents: agents))
+        hosting.sizingOptions = []
+        fitter = NotchPanelFitter(model: model, panel: panel, canvas: hosting)
         // 메뉴바보다 위에 그려야 노치 영역을 덮을 수 있음
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
         panel.ignoresMouseEvents = true
-
-        let hosting = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: fans, agents: agents))
-        hosting.sizingOptions = []
-        panel.contentView = hosting
 
         // 닫혀 있을 땐 클릭이 뒤의 메뉴바로 통과하도록
         model.$isOpen
@@ -60,18 +54,6 @@ final class NotchWindowController {
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: OverlayPanel.releaseKeyFocusNotification)
             .sink { [weak panel] _ in panel?.giveUpKeyFocus() }
-            .store(in: &cancellables)
-
-        // 에이전트 탭 크기가 바뀌면 창도 맞춘다 (창은 화면 위 가운데에 붙어 있어서 모양은 제자리에 있다)
-        model.$agentsSize
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                // 값이 바뀐 다음 차례에 (sink는 바뀌기 직전에 불린다)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, let screen = self.screen else { return }
-                    self.resizePanel(on: screen)
-                }
-            }
             .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
@@ -113,8 +95,7 @@ final class NotchWindowController {
             alertClickPanel.orderOut(nil)
             return
         }
-        let size = CGSize(width: model.notchSize.width + NotchModel.earWidth * 2, height: model.notchSize.height)
-        alertClickPanel.setFrame(Self.topCenterRect(in: screen, size: size), display: false)
+        alertClickPanel.setFrame(Self.topCenterRect(in: screen, size: model.shapeSize(for: .alert)), display: false)
         alertClickPanel.orderFrontRegardless()
     }
 
@@ -130,15 +111,8 @@ final class NotchWindowController {
         model.notchSize = Self.notchSize(of: screen)
         model.screenSize = screen.frame.size
         model.fitAgentsToScreen()
-        resizePanel(on: screen)
+        fitter.place(on: screen.frame)
         updateVirtualNotch()
-    }
-
-    private func resizePanel(on screen: NSScreen) {
-        let frame = screen.frame
-        let size = windowSize
-        let target = CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
-        if panel.frame != target { panel.setFrame(target, display: true) }
     }
 
     /// 노치 없는 화면에서는 메뉴바 가운데에 검은 가상 노치를 그린다. 메뉴바가 숨으면(전체화면 영상 등)
@@ -146,7 +120,9 @@ final class NotchWindowController {
     private func updateVirtualNotch() {
         guard let screen else { return }
         let hides = !Self.hasNotch(screen) && !Self.isMenuBarVisible(on: screen)
-        if model.hidesVirtualNotch != hides { model.hidesVirtualNotch = hides }
+        guard model.hidesVirtualNotch != hides else { return }
+        model.hidesVirtualNotch = hides
+        fitter.refit()
     }
 
     private func handleMouseMoved() {

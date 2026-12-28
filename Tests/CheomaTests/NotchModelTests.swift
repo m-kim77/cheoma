@@ -68,6 +68,40 @@ final class NotchAlertQueueTests: XCTestCase {
     }
 }
 
+/// 노치 창은 모양이 바뀌기 전에 먼저 커져야 해서, SwiftUI보다 먼저 새 단계를 듣는다
+@MainActor
+final class NotchPhaseChangeTests: XCTestCase {
+    private let alert = NotchAlert(symbol: "bolt.fill", tint: .green, text: "충전 중")
+
+    func testNewPhaseIsAnnouncedBeforeSwiftUIHears() {
+        let model = NotchModel()
+        var events: [String] = []
+        let phases = model.phaseWillChange.sink { events.append("\($0), 지금은 \(model.phase)") }
+        let changes = model.objectWillChange.sink { events.append("SwiftUI") }
+        model.show(alert, duration: 60)
+        model.dictation = DictationIndicator(stage: .listening)
+        model.dictation = nil
+        model.dismissAlert()
+        model.updateMouse(inHotZone: true, inOpenZone: true)
+        phases.cancel()
+        changes.cancel()
+        XCTAssertEqual(events, ["alert, 지금은 closed", "SwiftUI", "dictation, 지금은 alert", "SwiftUI", "alert, 지금은 dictation", "SwiftUI",
+                                "closed, 지금은 alert", "SwiftUI", "hovering, 지금은 closed", "SwiftUI"])
+    }
+
+    /// 단계가 그대로면(알림이 다른 알림으로 바뀔 때, 받아쓰는 중에 마우스가 올 때) 알리지 않는다
+    func testSamePhaseIsNotAnnounced() {
+        let model = NotchModel()
+        model.show(alert, duration: 60)
+        var phases: [NotchModel.Phase] = []
+        let observation = model.phaseWillChange.sink { phases.append($0) }
+        model.show(NotchAlert(symbol: "lock.open.fill", tint: .cyan, text: "잠금 해제"), duration: 60)
+        model.updateMouse(inHotZone: true, inOpenZone: true)
+        XCTAssertEqual(phases, [])
+        observation.cancel()
+    }
+}
+
 /// 에이전트 탭 글자 크기와 탭 크기
 @MainActor
 final class NotchModelAgentsSizeTests: XCTestCase {

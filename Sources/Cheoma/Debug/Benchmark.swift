@@ -4,7 +4,7 @@ import CheomaShared
 import SwiftUI
 
 /// `Cheoma --bench [초]`: 상황마다 이 앱이 CPU를 얼마나 쓰는지 잰다 (개발용, 최적화 전후 비교).
-/// 대시보드는 1% 불투명도로 띄우고 마우스도 통과시켜서 화면에는 사실상 보이지 않는다. 팬은 건드리지 않는다.
+/// 노치 창은 앱과 똑같이 닫힌 채로 띄웠다가 펼친다. 1% 불투명도에 마우스도 통과시켜서 화면에는 사실상 보이지 않는다. 팬은 건드리지 않는다.
 @MainActor
 enum Benchmark {
     /// only가 있으면 그 탭만 잰다 (프로파일러를 붙여서 볼 때)
@@ -20,19 +20,19 @@ enum Benchmark {
         let fans = FanController()
         let model = NotchModel()
         stats.start()
-        print("== 상황별 CPU 사용률 (\(Int(seconds))초씩)")
-        if only == nil { measure("대시보드 닫힘", seconds: seconds) }
-
-        let size = CGSize(width: NotchModel.maxOpenSize.width + 60, height: NotchModel.maxOpenSize.height + 40)
-        let panel = OverlayPanel(size: size)
+        let panel = OverlayPanel(size: .zero)
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
         panel.ignoresMouseEvents = true
         panel.alphaValue = 0.01
-        panel.contentView = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: fans, agents: AgentStore.preview()))
-        if let screen = NSScreen.main {
-            panel.setFrameOrigin(CGPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height))
-        }
+        let hosting = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: fans, agents: AgentStore.preview()))
+        hosting.sizingOptions = []
+        let fitter = NotchPanelFitter(model: model, panel: panel, canvas: hosting)
+        defer { withExtendedLifetime(fitter) {} }
+        if let screen = NSScreen.main { fitter.place(on: screen.frame) }
         panel.orderFrontRegardless()
+
+        print("== 상황별 CPU 사용률 (\(Int(seconds))초씩)")
+        if only == nil { measure("대시보드 닫힘", seconds: seconds) }
 
         for tab in DashboardTab.allCases where only == nil || tab == only {
             model.previewOpen(tab)
@@ -42,6 +42,13 @@ enum Benchmark {
             // 열리는 애니메이션이 끝난 뒤부터 잰다
             RunLoop.main.run(until: Date().addingTimeInterval(1.5))
             measure("\(tab.rawValue) 탭 열림", seconds: seconds)
+        }
+        if only == nil {
+            // 창이 줄어든 뒤에도 배치가 이어지지 않는지
+            model.previewClose()
+            stats.isDashboardOpen = false
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            measure("다시 닫은 뒤", seconds: seconds)
         }
         panel.orderOut(nil)
     }

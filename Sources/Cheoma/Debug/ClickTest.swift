@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// `Cheoma --click-test`: 노치와 같은 패널을 화면 밖에 띄우고, 버튼 위치를 손쉬운 사용 정보로 찾아 클릭 이벤트를 창에 바로 넣어 본다 (개발용).
+/// `Cheoma --click-test`: 노치와 같은 패널을 화면 밖에 띄워 펼치고, 버튼 위치를 손쉬운 사용 정보로 찾아 클릭 이벤트를 창에 바로 넣어 본다 (개발용).
 /// 마우스 커서는 움직이지 않는다. 버튼 위치는 `--render` 그림에서 잰 값이다. 에이전트 탭의 버튼이 눌리는지 확인하려고 만들었다
 @MainActor
 enum ClickTest {
@@ -46,20 +46,16 @@ enum ClickTest {
         let stats = StatsStore(savesHistory: false)
         let agents = AgentStore.preview()
         model.notchSize = CGSize(width: 220, height: 38)
-        model.previewOpen(.agents)
-        let size = CGSize(width: NotchModel.maxOpenSize.width + 60, height: NotchModel.maxOpenSize.height + 40)
-        let panel = OverlayPanel(size: size)
         let hosting = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: FanController(), agents: agents))
-        hosting.sizingOptions = []
-        panel.contentView = hosting
-        panel.setFrameOrigin(CGPoint(x: -6000, y: -6000))
-        panel.orderFrontRegardless()
+        let (panel, fitter) = showOffscreen(hosting, model: model)
+        defer { withExtendedLifetime(fitter) {} }
+        model.previewOpen(.agents)
         settle()
         var names: [String: Character] = [:]
         for y in stride(from: 40.0, through: 440.0, by: 10.0) {
             var row = ""
             for x in stride(from: 120.0, through: 890.0, by: 10.0) {
-                let hit = hosting.hitTest(CGPoint(x: x, y: size.height - y))
+                let hit = hosting.hitTest(CGPoint(x: x, y: panel.frame.height - y))
                 let name = hit.map { String(describing: type(of: $0)) } ?? "nil"
                 if hit === hosting { row.append("."); continue }
                 if names[name] == nil { names[name] = Character(String(names.count)) }
@@ -82,27 +78,32 @@ enum ClickTest {
         // 버튼 위치는 보통 글자 · 기본 크기에서 잰 값이다 (전에 끌어 둔 크기가 남아 있으면 어긋난다)
         model.agentsTextScale = .normal
         model.resetAgentsSize()
-        model.previewOpen(.agents)
         AgentsTab.debugPane = nil
 
-        let size = CGSize(width: NotchModel.maxOpenSize.width + 60, height: NotchModel.maxOpenSize.height + 40)
-        let panel = OverlayPanel(size: size)
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
         let hosting = FirstMouseHostingView(rootView: NotchView(model: model, stats: stats, fans: fans, agents: agents))
-        hosting.sizingOptions = []
-        panel.contentView = hosting
-        // 화면 밖 (보이지 않게)
-        panel.setFrameOrigin(CGPoint(x: -6000, y: -6000))
+        let (panel, fitter) = showOffscreen(hosting, model: model)
+        defer { withExtendedLifetime(fitter) {} }
         panel.ignoresMouseEvents = false
         panel.acceptsKeyFocus = CommandLine.arguments.contains("--key")
-        panel.orderFrontRegardless()
+        model.previewOpen(.agents)
         settle()
         let selected = agents.selectedID
-        click(at: CGPoint(x: point.x, y: size.height - point.y), panel: panel)
+        click(at: CGPoint(x: point.x, y: panel.frame.height - point.y), panel: panel)
         settle()
         print("\(name): 오른쪽 \(AgentsTab.debugPane.map { "\($0)" } ?? "그대로") · 탭 \(model.tab)"
               + " · 세션 \(agents.selectedID == selected ? "그대로" : agents.selectedID ?? "-") · 알림 \(agents.message ?? "-") · 키 창 \(panel.isKeyWindow)")
         panel.orderOut(nil)
+    }
+
+    /// 앱과 똑같이 닫힌 크기로 띄운다 (화면 밖이라 보이지 않는다). 펼치면 창이 커진다
+    private static func showOffscreen(_ hosting: FirstMouseHostingView<NotchView>, model: NotchModel) -> (OverlayPanel, NotchPanelFitter) {
+        hosting.sizingOptions = []
+        let panel = OverlayPanel(size: .zero)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+        let fitter = NotchPanelFitter(model: model, panel: panel, canvas: hosting)
+        fitter.place(on: CGRect(origin: CGPoint(x: -6000, y: -6000), size: model.screenSize))
+        panel.orderFrontRegardless()
+        return (panel, fitter)
     }
 
     private static func settle() {

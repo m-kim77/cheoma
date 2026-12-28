@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct NotchAlert: Equatable {
@@ -24,7 +25,7 @@ final class NotchModel: ObservableObject {
     static let earWidth: CGFloat = 100
     /// 받아쓰기 귀는 들은 글이 몇 낱말 보이도록 알림 귀보다 넓다
     static let dictationEarWidth: CGFloat = 150
-    /// 창은 가장 큰 탭·테마에 맞춰 한 번만 만들어 두고, 모양만 탭 크기로 바뀐다
+    /// 그림판은 가장 큰 탭·테마에 맞춰 두고, 모양만 탭 크기로 바뀐다
     static let maxOpenSize: CGSize = {
         let basic = DashboardTab.allCases.map(\.openSize)
         let sizes = basic + basic.map { Gwanghwamun.frameSize(content: $0) }
@@ -41,9 +42,15 @@ final class NotchModel: ObservableObject {
     @Published var notchSize = CGSize(width: 185, height: 32)
     /// 노치 없는 화면에서 메뉴바가 숨었을 때(전체화면 등) 닫힌 가상 노치를 그리지 않는다
     @Published var hidesVirtualNotch = false
-    @Published private(set) var isOpen = false
-    @Published private(set) var isHovering = false
-    @Published private(set) var alert: NotchAlert?
+    @Published private(set) var isOpen = false {
+        willSet { announce(phase(ifOpen: newValue)) }
+    }
+    @Published private(set) var isHovering = false {
+        willSet { announce(phase(ifHovering: newValue)) }
+    }
+    @Published private(set) var alert: NotchAlert? {
+        willSet { announce(phase(ifAlerting: newValue != nil)) }
+    }
     @Published var tab = UserDefaults.standard.string(forKey: tabDefaultsKey).flatMap(DashboardTab.init) ?? .overview {
         didSet { UserDefaults.standard.set(tab.rawValue, forKey: Self.tabDefaultsKey) }
     }
@@ -61,6 +68,7 @@ final class NotchModel: ObservableObject {
     /// 받아쓰기 표시. 단계가 바뀔 때만 바꾼다. 소리 크기 · 중간 글은 dictationLive로 보낸다:
     /// 여기서 초당 20번 바꾸면 노치 전체(펼친 대시보드까지)를 그때마다 다시 그린다
     @Published var dictation: DictationIndicator? {
+        willSet { announce(phase(ifDictating: newValue != nil)) }
         didSet {
             if (dictation == nil) != (oldValue == nil) { dictationCoverChanged() }
             guard let dictation, dictation != oldValue else { return }
@@ -200,7 +208,7 @@ final class NotchModel: ObservableObject {
         }
     }
 
-    /// 창이 담아야 하는 가장 큰 모양 (모든 탭 · 모든 테마, 지금 에이전트 탭 크기 포함)
+    /// 그림판이 담아야 하는 가장 큰 모양 (모든 탭 · 모든 테마, 지금 에이전트 탭 크기 포함)
     var largestOpenSize: CGSize {
         let agents = [agentsSize, Gwanghwamun.frameSize(content: agentsSize)]
         return CGSize(width: max(Self.maxOpenSize.width, agents.map(\.width).max() ?? 0),
@@ -223,15 +231,28 @@ final class NotchModel: ObservableObject {
         let tab: DashboardTab?
     }
 
-    var phase: Phase {
-        if isOpen { return .open }
-        if dictation != nil { return .dictation }
-        if alert != nil { return .alert }
-        if isHovering { return .hovering }
+    /// 단계가 바뀌기 직전, SwiftUI가 알기(objectWillChange)도 전에 새 단계를 보낸다. 노치 창은 여기서 먼저 커진다.
+    /// `$isOpen` 같은 sink는 SwiftUI가 안 다음이라, 거기서 창을 바꾸면 SwiftUI가 예전 값으로 그리고 변화를 놓친다 (모델은 열렸는데 노치는 닫힌 채로 남는다)
+    let phaseWillChange = PassthroughSubject<Phase, Never>()
+
+    var phase: Phase { phase() }
+
+    /// 값 하나가 바뀌면 될 단계. 안 준 값은 지금 값을 쓴다
+    private func phase(ifOpen: Bool? = nil, ifDictating: Bool? = nil, ifAlerting: Bool? = nil, ifHovering: Bool? = nil) -> Phase {
+        if ifOpen ?? isOpen { return .open }
+        if ifDictating ?? (dictation != nil) { return .dictation }
+        if ifAlerting ?? (alert != nil) { return .alert }
+        if ifHovering ?? isHovering { return .hovering }
         return .closed
     }
 
-    var shapeSize: CGSize {
+    private func announce(_ next: Phase) {
+        if next != phase { phaseWillChange.send(next) }
+    }
+
+    var shapeSize: CGSize { shapeSize(for: phase) }
+
+    func shapeSize(for phase: Phase) -> CGSize {
         switch phase {
         case .closed: notchSize
         case .hovering: CGSize(width: notchSize.width + 18, height: notchSize.height + 4)

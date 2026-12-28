@@ -6,7 +6,11 @@ struct NotchView: View {
     let fans: FanController
     let agents: AgentStore
 
-    private static let spring = Animation.spring(response: 0.42, dampingFraction: 0.78)
+    private nonisolated static let springResponse = 0.42
+    private nonisolated static let springDamping = 0.78
+    private static let spring = Animation.spring(response: springResponse, dampingFraction: springDamping)
+    /// 모양이 바뀌기 시작한 뒤 스프링이 완전히 멎을 때까지. 노치 창은 이만큼 기다렸다가 줄어든다 (NotchPanelFitter)
+    nonisolated static let settlingDuration = Spring(response: springResponse, dampingRatio: springDamping).settlingDuration
 
     var body: some View {
         ZStack(alignment: .top) {
