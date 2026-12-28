@@ -76,15 +76,16 @@ App Store 앱은 샌드박스 안에서만 돌아야 하는데, Cheoma의 핵심
    git tag v0.3.2 && git push origin v0.3.2
    gh release create v0.3.2 dist/Cheoma.zip --title "Cheoma 0.3.2 (beta)" --notes-file <노트 파일>
    ```
-4. tap의 버전과 해시를 올린다. 이걸 빼먹으면 brew 사용자는 업데이트를 받지 못한다.
+4. tap의 버전과 해시를 올린다. 이걸 빼먹으면 brew 사용자는 업데이트를 받지 못한다. 릴리스를 올린 뒤에 해야 새 zip의 해시를 받아 온다.
    ```sh
+   brew tap m-kim77/tap
    brew bump-cask-pr --write-only --commit --version 0.3.2 m-kim77/tap/cheoma
    git -C "$(brew --repository m-kim77/tap)" push
    ```
 
 ## Homebrew tap
 
-저장소 `m-kim77/homebrew-tap`에 cask 파일 하나를 두면 `brew install --cask m-kim77/tap/cheoma`로 설치된다. 앱 파일은 GitHub Releases의 `Cheoma.zip`을 그대로 쓴다.
+저장소 [m-kim77/homebrew-tap](https://github.com/m-kim77/homebrew-tap)의 `Casks/cheoma.rb` 하나로 `brew install --cask m-kim77/tap/cheoma` 설치가 된다 (2026-12-29 공개). 앱 파일은 GitHub Releases의 `Cheoma.zip`을 그대로 쓴다.
 
 Homebrew 7.0.21에서 확인한 것 (2026-12-29):
 
