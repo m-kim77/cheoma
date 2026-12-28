@@ -198,6 +198,11 @@
 ## 빌드 / 권한
 
 - 개발 빌드는 키체인의 Apple Development 인증서로 서명한다 (10/30부터). ad-hoc 서명이면 빌드할 때마다 서명이 바뀌어서 손쉬운 사용 권한이 초기화된다. 시스템 설정에는 켜져 있는데 앱은 권한이 없다고 나오면 이 경우다 (`tccutil reset Accessibility io.github.m-kim77.cheoma` 후 다시 허용).
+- 배포 빌드(`scripts/build-app.sh --notarize`, 12/29부터)는 Xcode에 로그인된 계정으로 서명하고 공증받는다.
+  - Developer ID 인증서가 Apple 쪽에 있는 것(Cloud Managed)이라 키체인에 없고, `codesign`이나 `notarytool`로는 쓸 수 없다. `xcodebuild -exportArchive`(method `developer-id`, destination `upload`)가 서명과 업로드를 하고, `-exportNotarizedApp`이 공증표를 붙인 앱을 내준다.
+  - SwiftPM은 아카이브를 만들지 않으므로, 만든 앱을 `.xcarchive` 모양(`Info.plist` + `Products/Applications/`)으로 감싸서 넘긴다. 팬 도우미도 같이 다시 서명되고, 권한(entitlement)과 hardened runtime, 실행 코드는 그대로다.
+  - 이렇게 서명한 앱의 지정 요구사항은 번들 ID와 팀 ID뿐이라, 인증서가 새것으로 바뀌어도 macOS와 팬 도우미가 같은 앱으로 본다. 개발 빌드(Apple Development)와는 요구사항이 달라서, 둘 사이를 오가면 권한과 도우미를 다시 해야 한다.
+  - `syspolicy_check notary-submission`은 공증 전에는 문제가 없어도 "Gatekeeper rejected this file"로 끝난다. 공증받은 뒤 `syspolicy_check distribution`과 `spctl --assess -vv`(source=Notarized Developer ID)로 확인한다.
 - 지금 빌드에는 SDK 버전이 14.0으로 적힌다 (12/28 확인: `otool -l <실행 파일> | grep -A4 LC_BUILD_VERSION`). SwiftPM 6.4의 새 빌드 방식(`.build/out`)이 SDK 27.3 대신 배포 대상 버전을 적는다 (빈 패키지도 같다. `--build-system native`로 빌드하면 27.3이 적히지만 곧 없어질 옵션이다). 10월의 빌드(`.build/arm64-apple-macosx`)는 26.5였다. macOS와 AppKit은 이 숫자를 보고 옛 앱에 맞춘 동작을 고른다. 위 "성능"의 화면 맞추기가 그렇고, 다른 차이는 확인하지 않았다.
 - 단위 테스트는 `scripts/test.sh`. XCTest는 Xcode에만 있어서 명령줄 도구가 선택돼 있으면 `DEVELOPER_DIR`을 Xcode로 바꿔 `swift test`를 돌린다. 메인 액터 코드(FanController, NotchModel)를 부르는 테스트 클래스는 `@MainActor`를 붙인다.
 - `-strict-concurrency=complete`로 빌드해도 warning이 없다 (10/31).

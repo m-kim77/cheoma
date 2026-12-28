@@ -287,7 +287,7 @@ open ~/Applications/Cheoma.app
 
 - 키체인에 있는 Developer ID Application이나 Apple Development 인증서로 서명한다. 그래서 다시 빌드해도 손쉬운 사용 권한이 유지된다. 둘 다 없으면 ad-hoc으로 서명하고, 빌드할 때마다 권한을 다시 줘야 한다. 인증서를 고르려면 `SIGN_IDENTITY`, ad-hoc으로 서명하려면 `SIGN_IDENTITY=-`를 준다.
 - 팬이 덜 돌도록 기본으로 동시 작업 2개(`JOBS=2`)만 쓴다.
-- 배포판과 같은 조건이 되도록 hardened runtime으로 서명한다. `SIGN_IDENTITY`(Developer ID 인증서)와 `NOTARY_PROFILE`(공증 프로필)을 주면 배포용으로 서명·공증한다 ([배포 계획](docs/DISTRIBUTION.md)).
+- 배포판과 같은 조건이 되도록 hardened runtime으로 서명한다. `--notarize`를 주면 Xcode에 로그인된 개발자 계정으로 서명하고 Apple 공증을 받아 배포용 zip을 만든다 ([배포 계획](docs/DISTRIBUTION.md)).
 - 개발 중에는 `swift build && .build/debug/Cheoma`로 바로 실행해도 된다. 이때는 로그인 시 열기를 쓸 수 없다.
 - 단위 테스트는 `scripts/test.sh`. XCTest는 Xcode에 들어 있어서, 명령줄 도구만 선택돼 있으면 Xcode의 툴체인으로 돌린다.
 

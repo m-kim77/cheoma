@@ -57,7 +57,7 @@ App Store 앱은 샌드박스 안에서만 돌아야 하는데, Cheoma의 핵심
 
 ## 지금 준비된 것
 
-- `scripts/build-app.sh`에 `SIGN_IDENTITY`(Developer ID 인증서 이름)를 주면 그 인증서로 서명한다. `NOTARY_PROFILE`까지 주면 Apple 공증을 받고 배포용 `dist/Cheoma.zip`을 만든다.
+- `scripts/build-app.sh --notarize`가 Xcode에 로그인된 개발자 계정으로 Developer ID 서명과 Apple 공증을 받아 배포용 `dist/Cheoma.zip`을 만들고 SHA-256을 보여 준다 (2026-12-29).
 - 개발 빌드도 배포판과 같은 hardened runtime으로 서명한다. 이 조건에서 센서(SMC, IOReport)가 동작하는 것을 확인했다 (2026-10-29). 손쉬운 사용과 팬 도우미는 권한을 다시 받은 뒤 확인한다.
 - 팬 도우미는 설치할 때 버전을 적어 둔다. 업데이트로 도우미가 바뀌면 앱이 "다시 설치"를 안내한다.
 - 개발 빌드도 키체인의 인증서로 자동 서명한다. Developer ID가 있으면 그것을, 없으면 Apple Development를 쓴다. 다시 빌드해도 손쉬운 사용 권한이 유지된다.
@@ -69,8 +69,7 @@ App Store 앱은 샌드박스 안에서만 돌아야 하는데, Cheoma의 핵심
 1. `Support/Info.plist`의 `CFBundleShortVersionString`(예: 0.3.2)과 `CFBundleVersion`(1씩)을 올리고, CHANGELOG의 Unreleased를 새 버전으로 바꿔 커밋한다.
 2. 그 커밋에서 공증받은 zip을 만든다. zip 이름은 늘 `Cheoma.zip`이다. README의 내려받기 링크(`releases/latest/download/Cheoma.zip`)와 cask가 이 이름을 가리킨다.
    ```sh
-   NOTARY_PROFILE=cheoma scripts/build-app.sh
-   shasum -a 256 dist/Cheoma.zip
+   scripts/build-app.sh --notarize
    ```
 3. 태그를 달고 GitHub 릴리스에 zip을 올린다. 릴리스 노트에는 바뀐 점과 SHA-256을 적는다.
    ```sh
@@ -99,11 +98,9 @@ Homebrew 7.0.21에서 확인한 것 (2026-12-29):
 ## 한 번만 하는 준비 (Developer ID)
 
 1. Apple Developer Program 가입: https://developer.apple.com/programs/ (연 99달러)
-2. Developer ID Application 인증서 만들기: Xcode › Settings › Apple Accounts › 팀 선택 › Manage Certificates › `+` › Developer ID Application
-3. 공증용 프로필 저장 (한 번만). Apple ID와 암호를 차례로 묻는다. 암호는 account.apple.com에서 만든 앱 암호를 넣는다.
-   ```sh
-   xcrun notarytool store-credentials cheoma --team-id <TEAMID>
-   ```
+2. Xcode › Settings › Apple Accounts에 그 계정으로 로그인하기
+
+Developer ID 인증서는 따로 만들지 않는다. Apple이 계정에 보관하고(Cloud Managed) Xcode가 빌려 쓴다. 공증용 앱 암호도 필요 없다.
 
 무료 Apple ID로 받는 "Apple Development" 인증서는 내 맥에서 개발할 때만 쓸 수 있고, 다른 사람에게 배포하는 용도로는 쓸 수 없다. 릴리스는 Developer ID로 서명한다.
 
