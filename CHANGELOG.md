@@ -2,7 +2,19 @@
 
 What changed in each release of Cheoma. Downloads are on the [Releases](https://github.com/m-kim77/cheoma/releases) page, and the [README](README.md#update) explains how to update.
 
-## Unreleased
+## 0.3.1 (2026-12-29)
+
+### Added
+
+- **Install with Homebrew**: `brew install --cask m-kim77/tap/cheoma`, and `brew upgrade --cask cheoma` for new versions.
+
+### Changed
+
+- **Signed and notarized.** Cheoma is now signed with a Developer ID and notarized by Apple. macOS no longer blocks the first launch, and permissions carry over to new versions. Coming from 0.3.0 or earlier, [allow Accessibility and reinstall the fan helper once more](README.md#from-030-or-earlier).
+- The hidden icons panel follows the system appearance, light or dark. It uses the Control Center glass on macOS 26 and the menu material on earlier versions.
+- Model-specific weekly limits, such as Claude's Fable limit, appear in the accounts view.
+- The usage strip keeps both the 5-hour and weekly numbers when space is tight, and shows the fuller limit when only one fits.
+- New agents default to the account with the most room in all its limits, not just the 5-hour one.
 
 ### Fixed
 
@@ -17,12 +29,10 @@ What changed in each release of Cheoma. Downloads are on the [Releases](https://
 - Checking Antigravity's limits no longer makes `agy` update itself. While the tab is closed, `agy` is asked only after you have used it instead of every 15 minutes, because it starts your MCP servers each time.
 - Claude's estimated API cost uses each model's own cache-read price, leaves web searches out when learning prices, counts fast mode, and falls back to the published prices when there is nothing to learn from yet. The 5-hour cost covers the real 5-hour window.
 - A CLI that quits right after starting can no longer take Cheoma down with it.
-
-### Changed
-
-- Model-specific weekly limits, such as Claude's Fable limit, appear in the accounts view.
-- The usage strip keeps both the 5-hour and weekly numbers when space is tight, and shows the fuller limit when only one fits.
-- New agents default to the account with the most room in all its limits, not just the 5-hour one.
+- **Manual fan speeds stayed on when the CPU temperature couldn't be read.** The helper now hands the fans back to macOS after two missed readings, refuses a new manual speed without a valid one, and the Fans tab shows why.
+- **Dictation could paste into the wrong place.** Right before pasting, Cheoma checks again that the same app is in front, that the field isn't a password field and that the clipboard still holds your words. If not, it doesn't paste.
+- In the hidden icons panel's organize mode, the header and hint sat off to the left.
+- Quitting during a periodic save could leave older graph history on disk.
 
 ## 0.3.0 (2026-11-23)
 

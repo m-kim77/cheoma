@@ -5,17 +5,17 @@
 ## 방향 (2026-10-29)
 
 - 포트폴리오 겸 **무료 배포**. 코드는 GitHub 공개 저장소에 올린다.
-- **추가 비용 없이** 한다. Apple Developer Program(연 99달러)은 나중에 필요해지면 가입한다. 그 전까지는 아래 "무료로 배포하기"대로 간다.
+- v0.3.0까지는 **추가 비용 없이** ad-hoc 서명으로 냈다. 2026-12-29부터 Apple Developer Program(연 99달러)으로 Developer ID 서명과 공증을 받는다 (v0.3.1부터).
 - 이름은 **Cheoma(처마)**. 처음 이름인 NotchBar는 이미 다른 프로젝트 여럿이 쓰고 있어서 바꿨다 (navtoj/NotchBar, azu/notchbar 등). 번들 ID는 `io.github.m-kim77.cheoma`.
 - 라이선스는 GPL-3.0. 저장소는 `github.com/m-kim77/cheoma`이고, 첫 릴리스 전까지는 비공개로 둔다.
   - 2026-10-30 v0.1.0(베타)을 내면서 공개했다. 공개하기 전에 커밋 작성자 이메일을 GitHub noreply 주소(`69665461+m-kim77@users.noreply.github.com`)로 바꿨고 (GitHub 프로필에서도 이메일을 숨겨 두었다), 이 저장소의 `git config user.email`도 그 주소로 해 두었다.
 - 베타 표시는 릴리스 제목과 README에만 붙인다 (2026-10-30). GitHub의 pre-release 표시를 쓰면 `releases/latest`가 그 릴리스를 건너뛰어 README의 내려받기 링크가 깨진다. 버전 번호는 0.x 그대로 간다.
 - README는 영어(기본)와 한국어 두 가지로 유지한다 (2026-10-30). 앱 화면이 한국어뿐이라 다른 언어 README는 앱을 그 언어로 번역할 때 같이 만든다. 영어판은 한국어 UI 이름마다 번역을 달아 둔다.
-- Homebrew는 나중에 한다.
+- Homebrew는 내 tap(`m-kim77/homebrew-tap`)으로 낸다 (2026-12-29, v0.3.1부터). 아래 "Homebrew tap"에 정리했다.
 
-## 무료로 배포하기
+## Developer ID 없이 배포하기 (v0.3.0까지)
 
-드는 돈이 없는 것만 쓴다.
+드는 돈이 없는 것만 썼다.
 
 | 할 일 | 쓰는 것 | 비용 |
 |---|---|---|
@@ -29,13 +29,15 @@ Developer ID가 없어서 생기는 일과 대응:
 
 - **처음 열 때 macOS가 막는다.** 인터넷에서 받은 서명 안 된 앱이라서다. macOS 15부터는 우클릭 › 열기로 넘어갈 수 없고, 시스템 설정 › 개인정보 보호 및 보안 › 맨 아래 "그래도 열기"를 눌러야 한다. README 설치 방법에 macOS 버전별로 적었다 (2026-10-30). 터미널을 쓰는 사람은 `xattr -dr com.apple.quarantine /Applications/<앱>.app`으로도 된다.
 - **업데이트할 때마다 손쉬운 사용 권한을 다시 줘야 한다.** ad-hoc 서명은 빌드마다 서명이 달라져서 macOS가 다른 앱으로 본다. 시스템 설정에는 켜져 있는데 동작하지 않는 상태가 되므로, 앱이 이걸 알아채고 "목록에서 지우고 다시 허용" 방법을 안내해야 한다.
-  - 무료로 피하는 방법은 자체 서명 인증서 하나로 매번 서명하는 것이다. 그러면 업데이트해도 권한이 유지된다 (처음 열 때 막히는 건 같다). 2026-10-29 개발용으로는 쓰지 않기로 했다. 배포용으로 쓸지는 아직 정하지 않았다.
+  - 무료로 피하는 방법은 자체 서명 인증서 하나로 매번 서명하는 것이다. 그러면 업데이트해도 권한이 유지된다 (처음 열 때 막히는 건 같다). 2026-10-29 개발용으로는 쓰지 않기로 했고, Developer ID를 쓰면서 배포용으로도 필요 없어졌다.
 - **팬 도우미**: 지금 방식(관리자 암호로 설치)은 서명 없이도 된다. SMAppService 방식은 Developer ID가 있어야 해서, 가입 전까지는 지금 방식을 유지한다.
 - **Homebrew**: 공식 저장소(homebrew/cask)는 서명·공증 안 된 앱을 받지 않는다. 내 tap(`아이디/homebrew-tap`)은 무료로 만들 수 있다.
 
-## Developer ID로 바꾸면 (나중에)
+## Developer ID로 배포하기 (v0.3.1부터)
 
-Apple Developer Program(연 99달러)에 가입해서 **Developer ID**로 서명하고 Apple **공증**을 받으면, 처음 열 때 막히지 않고 업데이트해도 권한이 유지된다. 방법은 아래 "직접 해야 하는 것"에 있다.
+**Developer ID**로 서명하고 Apple **공증**을 받는다. 처음 열 때 막히지 않고, 업데이트해도 손쉬운 사용 권한과 팬 도우미가 유지된다. 준비는 아래 "한 번만 하는 준비", 순서는 "릴리스 내는 법"에 있다.
+
+v0.3.0 이하에서 올리는 사람은 서명이 바뀌므로 손쉬운 사용 권한과 팬 도우미를 한 번 다시 해야 한다. README의 "0.3.0 이하에서 올릴 때"에 적었다.
 
 ## 업데이트하면 권한을 다시 줘야 하나
 
@@ -43,9 +45,9 @@ macOS는 손쉬운 사용 권한을 줄 때 앱의 서명 정보도 같이 기�
 
 | 서명 | 다른 맥에서 처음 열 때 | 업데이트 후 권한 |
 |---|---|---|
-| ad-hoc (릴리스) | 막힌다. 시스템 설정 › 개인정보 보호 및 보안 › "그래도 열기"를 눌러야 한다 | 매번 다시 줘야 한다 |
+| ad-hoc (v0.3.0까지) | 막힌다. 시스템 설정 › 개인정보 보호 및 보안 › "그래도 열기"를 눌러야 한다 | 매번 다시 줘야 한다 |
 | 자체 서명 인증서 | 막힌다 (위와 같음) | 같은 인증서로 서명하면 유지된다 |
-| Developer ID + 공증 | 바로 열린다 | 같은 팀으로 서명하면 유지된다 |
+| Developer ID + 공증 (v0.3.1부터) | 바로 열린다 | 같은 팀으로 서명하면 유지된다 |
 
 Developer ID로 서명한 앱은 macOS가 "팀 ID + 번들 ID(`io.github.m-kim77.cheoma`)"로 알아본다. 같은 팀으로 서명한 새 버전은 같은 앱으로 취급하므로 권한이 그대로 남는다.
 
@@ -58,40 +60,52 @@ App Store 앱은 샌드박스 안에서만 돌아야 하는데, Cheoma의 핵심
 - `scripts/build-app.sh`에 `SIGN_IDENTITY`(Developer ID 인증서 이름)를 주면 그 인증서로 서명한다. `NOTARY_PROFILE`까지 주면 Apple 공증을 받고 배포용 `dist/Cheoma.zip`을 만든다.
 - 개발 빌드도 배포판과 같은 hardened runtime으로 서명한다. 이 조건에서 센서(SMC, IOReport)가 동작하는 것을 확인했다 (2026-10-29). 손쉬운 사용과 팬 도우미는 권한을 다시 받은 뒤 확인한다.
 - 팬 도우미는 설치할 때 버전을 적어 둔다. 업데이트로 도우미가 바뀌면 앱이 "다시 설치"를 안내한다.
-- 개발 빌드는 키체인의 Apple Development 인증서로 자동 서명한다 (2026-10-30). 다시 빌드해도 손쉬운 사용 권한이 유지된다. 이 인증서는 배포용이 아니라서 릴리스는 `SIGN_IDENTITY=-`(ad-hoc)로 만든다.
-- README(영어·한국어): 설치(macOS 버전별 "그래도 열기"), 쓰는 법, 권한, 개인정보, 업데이트, 지우기, 문제 해결. 스크린샷은 `--render`로 만들어 `docs/images/`에 둔다.
+- 개발 빌드도 키체인의 인증서로 자동 서명한다. Developer ID가 있으면 그것을, 없으면 Apple Development를 쓴다. 다시 빌드해도 손쉬운 사용 권한이 유지된다.
+- README(영어·한국어): 설치(Homebrew · zip), 쓰는 법, 권한, 개인정보, 업데이트, 지우기, 문제 해결. 스크린샷은 `--render`로 만들어 `docs/images/`에 둔다.
 - ad-hoc + hardened runtime 릴리스를 zip에서 풀어도 서명이 유효하고(`codesign --verify --deep --strict`) 센서가 동작하는 것(`--stats`)을 확인했다 (2026-10-30).
 
-## 릴리스 내는 법 (Developer ID 없이)
+## 릴리스 내는 법
 
-1. `Support/Info.plist`의 `CFBundleShortVersionString`(예: 0.1.1)과 `CFBundleVersion`(1씩)을 올리고 커밋한다.
-2. ad-hoc으로 빌드하고 zip을 만든다. zip 이름은 늘 `Cheoma.zip`이다. README의 내려받기 링크(`releases/latest/download/Cheoma.zip`)가 이 이름을 가리킨다.
+1. `Support/Info.plist`의 `CFBundleShortVersionString`(예: 0.3.2)과 `CFBundleVersion`(1씩)을 올리고, CHANGELOG의 Unreleased를 새 버전으로 바꿔 커밋한다.
+2. 그 커밋에서 공증받은 zip을 만든다. zip 이름은 늘 `Cheoma.zip`이다. README의 내려받기 링크(`releases/latest/download/Cheoma.zip`)와 cask가 이 이름을 가리킨다.
    ```sh
-   SIGN_IDENTITY=- scripts/build-app.sh
-   rm -f dist/Cheoma.zip && ditto -c -k --keepParent dist/Cheoma.app dist/Cheoma.zip
+   NOTARY_PROFILE=cheoma scripts/build-app.sh
    shasum -a 256 dist/Cheoma.zip
    ```
-   `--install`은 붙이지 않는다. 내 맥의 앱이 ad-hoc 서명으로 바뀌면 손쉬운 사용 권한이 다시 풀린다.
 3. 태그를 달고 GitHub 릴리스에 zip을 올린다. 릴리스 노트에는 바뀐 점과 SHA-256을 적는다.
    ```sh
-   git tag v0.1.1 && git push origin v0.1.1
-   gh release create v0.1.1 dist/Cheoma.zip --title "Cheoma 0.1.1" --notes-file <노트 파일>
+   git tag v0.3.2 && git push origin v0.3.2
+   gh release create v0.3.2 dist/Cheoma.zip --title "Cheoma 0.3.2 (beta)" --notes-file <노트 파일>
+   ```
+4. tap의 버전과 해시를 올린다. 이걸 빼먹으면 brew 사용자는 업데이트를 받지 못한다.
+   ```sh
+   brew bump-cask-pr --write-only --commit --version 0.3.2 m-kim77/tap/cheoma
+   git -C "$(brew --repository m-kim77/tap)" push
    ```
 
-## 직접 해야 하는 것 (Developer ID로 바꿀 때)
+## Homebrew tap
+
+저장소 `m-kim77/homebrew-tap`에 cask 파일 하나를 두면 `brew install --cask m-kim77/tap/cheoma`로 설치된다. 앱 파일은 GitHub Releases의 `Cheoma.zip`을 그대로 쓴다.
+
+Homebrew 7.0.21에서 확인한 것 (2026-12-29):
+
+- 전체 이름(`m-kim77/tap/cheoma`)으로 설치하면 그 cask만 신뢰 목록에 들어간다. `brew trust`를 따로 하지 않아도 되고, 업데이트와 지우기는 짧은 이름(`cheoma`)으로 된다.
+- brew로 받은 앱에도 격리 표시가 붙고, 설치할 때 끄는 옵션은 없다. 공증이 없으면 brew로 설치해도 처음 열 때 막힌다.
+- 업데이트할 때 brew는 서명한 사람이 같을 때만 "열어도 된다"는 허용을 새 버전에 이어 준다. ad-hoc 서명은 빌드마다 달라서 업데이트마다 다시 막히고, Developer ID는 이어진다.
+- 팬 도우미는 `zap`(완전히 지우기)에서만 지운다. `uninstall`의 `launchctl`은 업데이트할 때도 돌아서, 거기에 넣으면 업데이트마다 도우미가 지워진다.
+- 앱의 업데이트 확인은 릴리스 페이지를 열 뿐이라 `auto_updates`를 넣지 않는다.
+- 공식 저장소(homebrew/cask)는 공증을 받은 앱만 받는다. 만든 사람이 직접 신청하면 별 225개, 포크 90개, watch 90개 중 하나도 채워야 한다.
+
+## 한 번만 하는 준비 (Developer ID)
 
 1. Apple Developer Program 가입: https://developer.apple.com/programs/ (연 99달러)
-2. Developer ID Application 인증서 만들기: Xcode › Settings › Accounts › 팀 선택 › Manage Certificates › `+` › Developer ID Application
-3. 공증용 프로필 저장 (한 번만). 암호는 appleid.apple.com에서 만든 앱 암호를 넣는다.
+2. Developer ID Application 인증서 만들기: Xcode › Settings › Apple Accounts › 팀 선택 › Manage Certificates › `+` › Developer ID Application
+3. 공증용 프로필 저장 (한 번만). Apple ID와 암호를 차례로 묻는다. 암호는 account.apple.com에서 만든 앱 암호를 넣는다.
    ```sh
-   xcrun notarytool store-credentials cheoma --apple-id <Apple ID 이메일> --team-id <TEAMID>
-   ```
-4. 배포 빌드
-   ```sh
-   SIGN_IDENTITY="Developer ID Application: 이름 (TEAMID)" NOTARY_PROFILE=cheoma scripts/build-app.sh
+   xcrun notarytool store-credentials cheoma --team-id <TEAMID>
    ```
 
-무료 Apple ID로 받는 "Apple Development" 인증서는 내 맥에서 개발할 때만 쓸 수 있고, 다른 사람에게 배포하는 용도로는 쓸 수 없다. 그래서 개발 빌드에만 쓰고, 릴리스는 ad-hoc으로 서명한다.
+무료 Apple ID로 받는 "Apple Development" 인증서는 내 맥에서 개발할 때만 쓸 수 있고, 다른 사람에게 배포하는 용도로는 쓸 수 없다. 릴리스는 Developer ID로 서명한다.
 
 ## 맥 종류별로 되는 것
 

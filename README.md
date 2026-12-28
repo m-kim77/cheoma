@@ -23,11 +23,14 @@ Cheoma does the same for your MacBook's notch:
 
 ## Install
 
-1. Download [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip), double-click it to unzip, and drag `Cheoma.app` into your Applications folder.
-2. Open Cheoma. The first time, macOS blocks it because the app is not notarized by Apple. Notarization needs a paid developer account; the full source is in this repository if you'd rather build it yourself.
-   - **macOS 15 or later**: click **Done** in the warning. Open System Settings › Privacy & Security, scroll down to Security, and click **Open Anyway** next to "Cheoma was blocked". Click **Open Anyway** again in the dialog that follows, and confirm with your password or Touch ID.
-   - **macOS 14**: Control-click `Cheoma.app`, choose **Open**, then click **Open** again.
-   - Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Cheoma.app`
+1. Install Cheoma with [Homebrew](https://brew.sh):
+
+   ```sh
+   brew install --cask m-kim77/tap/cheoma
+   ```
+
+   Or download [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip), double-click it to unzip, and drag `Cheoma.app` into your Applications folder.
+2. Open Cheoma. The first time, macOS asks whether to open an app downloaded from the internet: click **Open**. Cheoma is signed with a Developer ID and notarized by Apple.
 3. Cheoma lives in the menu bar and has no Dock icon. Two items appear there: `⌄` and a thin `|` divider. Hover over the notch to open the dashboard.
 
 Then turn on what you need:
@@ -192,7 +195,7 @@ The dashboard, sensors and alerts need no permission.
 
 ## Privacy
 
-The only thing Cheoma itself sends over the network is the update check. Shortly after launch and then once a day, it asks GitHub for the latest release (`api.github.com/repos/m-kim77/cheoma/releases/latest`). The request carries the app name and version (`Cheoma/0.3.0`) and, like any web request, your IP address. Nothing else: no analytics, no accounts, and everything Cheoma measures stays on your Mac.
+The only thing Cheoma itself sends over the network is the update check. Shortly after launch and then once a day, it asks GitHub for the latest release (`api.github.com/repos/m-kim77/cheoma/releases/latest`). The request carries the app name and version (`Cheoma/0.3.1`) and, like any web request, your IP address. Nothing else: no analytics, no accounts, and everything Cheoma measures stays on your Mac.
 
 To turn the check off, switch off **자동으로 업데이트 확인** (Check for updates automatically) in Settings › 업데이트 (Updates). Cheoma itself then makes no network requests.
 
@@ -206,21 +209,34 @@ Dictation listens only while the key is held. Speech is turned into text on your
 
 When a new version is out, a **새 버전 0.2.0** (New version) alert slides out of the notch once. Click it to open the release page. Settings › 업데이트 (Updates) shows what changed, with a **다운로드** (Download) button. **지금 확인** (Check now) there, or right-click `⌄` › **업데이트 확인…**, checks right away. If you turned the check off, click **Watch** › **Custom** › **Releases** at the top of this page instead.
 
-Cheoma doesn't install updates itself yet, because the app isn't notarized. Replace it by hand:
+If you installed Cheoma with Homebrew, run this. Homebrew quits Cheoma, replaces it and opens it again.
+
+```sh
+brew upgrade --cask cheoma
+```
+
+Otherwise, replace it by hand:
 
 1. Quit Cheoma: right-click `⌄` › **종료** (Quit).
-2. Download the new [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip) and replace `Cheoma.app` in Applications. macOS may ask you to confirm **Open Anyway** again.
-3. If hidden icons stop responding, the Accessibility permission still belongs to the old version. In System Settings › Privacy & Security › Accessibility, select Cheoma, remove it with `−`, and allow it again. Or run `tccutil reset Accessibility io.github.m-kim77.cheoma`.
-4. If you use fan control, the Fans tab shows **다시 설치** (Reinstall) after the update, because the helper only talks to the exact build it was installed for. Click it and enter your password.
+2. Download the new [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip), replace `Cheoma.app` in Applications, and open it.
 
-Your settings and graph history are kept. What changed in each version is in the [changelog](CHANGELOG.md).
+Your permissions, settings and graph history are kept. When the fan helper itself has changed, the Fans tab shows **다시 설치** (Reinstall): click it and enter your password. What changed in each version is in the [changelog](CHANGELOG.md).
+
+To switch an existing copy to Homebrew, quit Cheoma, move the old `Cheoma.app` to the Trash, and run the install command above. Your settings stay.
+
+### From 0.3.0 or earlier
+
+Those versions weren't signed with a Developer ID, so macOS treats 0.3.1 as a different app. You need to do this once:
+
+- **Hidden icons and dictation**: in System Settings › Privacy & Security › Accessibility, select Cheoma, remove it with `−`, and allow it again. Or run `tccutil reset Accessibility io.github.m-kim77.cheoma`. Dictation also asks for the microphone again.
+- **Fan control**: in the Fans tab, click **다시 설치** (Reinstall) and enter your password.
 
 ## Uninstall
 
 1. If you connected coding agents: Settings › 에이전트 (Agents) › **연결 해제** (Disconnect). Left in place, the hooks do nothing once the app is gone.
 2. If you installed the fan helper: in the Fans tab, choose **자동** (Auto) and click **도우미 제거** (Remove helper) at the bottom right.
 3. Right-click `⌄`: turn off **로그인 시 열기** if it is on, then click **종료**.
-4. Move `Cheoma.app` to the Trash.
+4. Move `Cheoma.app` to the Trash, or run `brew uninstall --cask cheoma` if you installed it with Homebrew.
 5. To remove settings, graph history, the log and the permission entry:
 
    ```sh
@@ -228,6 +244,8 @@ Your settings and graph history are kept. What changed in each version is in the
    rm -rf ~/Library/Application\ Support/Cheoma ~/Library/Logs/Cheoma.log
    tccutil reset Accessibility io.github.m-kim77.cheoma
    ```
+
+With Homebrew, `brew uninstall --zap --cask cheoma` removes the app, the fan helper, settings, graph history and logs in one go.
 
 If you deleted the app before removing the fan helper:
 
@@ -238,9 +256,8 @@ sudo rm /Library/LaunchDaemons/io.github.m-kim77.cheoma.fanhelper.plist /Library
 
 ## Troubleshooting
 
-- **"Cheoma is damaged and can't be opened"**: macOS says this about some downloaded apps that aren't notarized. Run `xattr -dr com.apple.quarantine /Applications/Cheoma.app` and open it again.
 - **I can't find `⌄`**: on a crowded menu bar, Cheoma's own items can end up behind the notch too. Quit a menu bar app or two, then hold ⌘ and drag `⌄` to the right, nearer the clock. macOS remembers where you put it.
-- **Hidden icons don't respond**: see step 3 under [Update](#update).
+- **Hidden icons don't respond**: in System Settings › Privacy & Security › Accessibility, remove Cheoma with `−` and allow it again. This is needed once after [updating from 0.3.0 or earlier](#from-030-or-earlier).
 - **The dashboard doesn't open**: point at the notch itself. Macs without a notch get a small black notch at the top center of the screen.
 - **A value shows "—"**: per-component power (IOReport) and the power, temperature and fan sensors (SMC) are interfaces Apple doesn't document. If a macOS update blocks one, only that value goes blank.
 - **Logs**: `~/Library/Logs/Cheoma.log`, and `/var/log/io.github.m-kim77.cheoma.fanhelper.log` for the fan helper.

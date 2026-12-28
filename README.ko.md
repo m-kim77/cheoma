@@ -23,11 +23,14 @@ Cheoma는 맥의 노치에서 같은 일을 한다.
 
 ## 설치
 
-1. [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip)을 내려받아 더블클릭으로 풀고, `Cheoma.app`을 응용 프로그램 폴더로 끌어 옮긴다.
-2. Cheoma를 연다. 처음 열 때는 macOS가 막는다. Apple 공증을 받지 않은 앱이라서 그렇다 (공증은 유료 개발자 계정이 있어야 받을 수 있다). 소스가 이 저장소에 모두 있으니 직접 빌드해도 된다.
-   - **macOS 15 이상**: 경고 창에서 **완료**를 누른다. 시스템 설정 › 개인정보 보호 및 보안에서 아래쪽 보안 항목까지 내려가 "Cheoma"이(가) 차단되었다는 문구 옆의 **그래도 열기**를 누른다. 이어서 뜨는 창에서 **그래도 열기**를 한 번 더 누르고 암호나 Touch ID로 확인한다.
-   - **macOS 14**: `Cheoma.app`을 Control-클릭(우클릭) › **열기** › **열기**.
-   - 터미널에서는 `xattr -dr com.apple.quarantine /Applications/Cheoma.app`로도 된다.
+1. [Homebrew](https://brew.sh)로 설치한다.
+
+   ```sh
+   brew install --cask m-kim77/tap/cheoma
+   ```
+
+   Homebrew를 쓰지 않으면 [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip)을 내려받아 더블클릭으로 풀고, `Cheoma.app`을 응용 프로그램 폴더로 끌어 옮긴다.
+2. Cheoma를 연다. 처음 열 때 macOS가 인터넷에서 받은 앱을 열지 물으면 **열기**를 누른다. Developer ID로 서명하고 Apple 공증을 받은 앱이다.
 3. Cheoma는 Dock 아이콘 없이 메뉴바에서 돈다. 메뉴바에 `⌄`와 얇은 `|` 구분선이 생긴다. 노치에 마우스를 올리면 대시보드가 펼쳐진다.
 
 필요한 기능을 켠다.
@@ -195,7 +198,7 @@ make && /Applications/Cheoma.app/Contents/MacOS/Cheoma --notify "빌드 성공" 
 
 ## 개인정보
 
-Cheoma가 직접 네트워크로 보내는 것은 새 버전 확인 하나뿐이다. 켜고 조금 뒤 한 번, 그 뒤로 하루에 한 번 GitHub에 최신 릴리스를 묻는다 (`api.github.com/repos/m-kim77/cheoma/releases/latest`). 요청에는 앱 이름과 버전(`Cheoma/0.3.0`), 그리고 여느 웹 요청처럼 IP 주소가 실린다. 그 밖에는 없다. 사용 통계도 계정도 없고, 측정한 값은 모두 내 맥 안에만 남는다.
+Cheoma가 직접 네트워크로 보내는 것은 새 버전 확인 하나뿐이다. 켜고 조금 뒤 한 번, 그 뒤로 하루에 한 번 GitHub에 최신 릴리스를 묻는다 (`api.github.com/repos/m-kim77/cheoma/releases/latest`). 요청에는 앱 이름과 버전(`Cheoma/0.3.1`), 그리고 여느 웹 요청처럼 IP 주소가 실린다. 그 밖에는 없다. 사용 통계도 계정도 없고, 측정한 값은 모두 내 맥 안에만 남는다.
 
 확인을 끄려면 설정 › 업데이트에서 **자동으로 업데이트 확인**을 끈다. 그러면 Cheoma는 직접 네트워크에 접속하지 않는다.
 
@@ -209,21 +212,34 @@ Cheoma가 직접 네트워크로 보내는 것은 새 버전 확인 하나뿐이
 
 새 버전이 나오면 노치에 **새 버전 0.2.0** 알림이 한 번 뜬다. 누르면 릴리스 페이지가 열린다. 설정 › 업데이트에서는 변경 사항과 **다운로드** 버튼을 볼 수 있고, **지금 확인**이나 `⌄` 우클릭 › **업데이트 확인…**으로 바로 확인할 수도 있다. 확인을 꺼 뒀다면 이 페이지 위쪽의 **Watch** › **Custom** › **Releases**를 켜 둔다.
 
-공증받지 않은 앱이라 아직 스스로 설치하지는 않는다. 직접 바꾼다.
+Homebrew로 설치했다면 아래 명령을 실행한다. Homebrew가 Cheoma를 끄고, 새 버전으로 바꾸고, 다시 연다.
+
+```sh
+brew upgrade --cask cheoma
+```
+
+아니면 직접 바꾼다.
 
 1. Cheoma를 끈다: `⌄` 우클릭 › **종료**.
-2. 새 [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip)을 받아 응용 프로그램 폴더의 `Cheoma.app`을 바꾼다. macOS가 **그래도 열기**를 다시 물을 수 있다.
-3. 가려진 아이콘이 안 눌리면 손쉬운 사용 권한이 예전 버전에 묶여 있는 것이다. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Cheoma를 골라 `−`로 지우고 다시 허용한다. 터미널에서는 `tccutil reset Accessibility io.github.m-kim77.cheoma`로 지운다.
-4. 팬 조절을 쓴다면 업데이트한 뒤 팬 탭에 **다시 설치**가 뜬다. 도우미는 설치할 때의 그 빌드하고만 통신하기 때문이다. 누르고 암호를 넣는다.
+2. 새 [`Cheoma.zip`](https://github.com/m-kim77/cheoma/releases/latest/download/Cheoma.zip)을 받아 응용 프로그램 폴더의 `Cheoma.app`을 바꾸고 연다.
 
-설정과 그래프 기록은 그대로 남는다. 버전마다 바뀐 내용은 [CHANGELOG](CHANGELOG.md)(영어)에 있다.
+권한과 설정, 그래프 기록은 그대로 남는다. 팬 도우미가 바뀐 버전이면 팬 탭에 **다시 설치**가 뜬다. 누르고 암호를 넣는다. 버전마다 바뀐 내용은 [CHANGELOG](CHANGELOG.md)(영어)에 있다.
+
+직접 설치한 Cheoma를 Homebrew로 옮기려면 Cheoma를 끄고, 예전 `Cheoma.app`을 휴지통으로 옮긴 뒤 위의 설치 명령을 실행한다. 설정은 남는다.
+
+### 0.3.0 이하에서 올릴 때
+
+0.3.0까지는 Developer ID로 서명하지 않아서 macOS가 0.3.1을 다른 앱으로 본다. 한 번만 하면 된다.
+
+- **가려진 아이콘 · 받아쓰기**: 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Cheoma를 골라 `−`로 지우고 다시 허용한다. 터미널에서는 `tccutil reset Accessibility io.github.m-kim77.cheoma`로 지운다. 받아쓰기는 마이크 권한도 다시 묻는다.
+- **팬 조절**: 팬 탭에서 **다시 설치**를 누르고 암호를 넣는다.
 
 ## 지우기
 
 1. 코드 에이전트를 연결했다면: 설정 › 에이전트 › **연결 해제**. 그대로 두어도 앱이 없으면 훅은 아무것도 하지 않는다.
 2. 팬 도우미를 설치했다면: 팬 탭에서 **자동**을 고르고 오른쪽 아래 **도우미 제거**를 누른다.
 3. `⌄` 우클릭 › **로그인 시 열기**가 켜져 있으면 끄고, **종료**를 누른다.
-4. `Cheoma.app`을 휴지통으로 옮긴다.
+4. `Cheoma.app`을 휴지통으로 옮긴다. Homebrew로 설치했다면 `brew uninstall --cask cheoma`를 실행한다.
 5. 설정, 그래프 기록, 로그, 권한 항목까지 지우려면:
 
    ```sh
@@ -231,6 +247,8 @@ Cheoma가 직접 네트워크로 보내는 것은 새 버전 확인 하나뿐이
    rm -rf ~/Library/Application\ Support/Cheoma ~/Library/Logs/Cheoma.log
    tccutil reset Accessibility io.github.m-kim77.cheoma
    ```
+
+Homebrew로 설치했다면 `brew uninstall --zap --cask cheoma`로 앱, 팬 도우미, 설정, 그래프 기록, 로그를 한 번에 지울 수 있다.
 
 도우미를 지우기 전에 앱부터 지웠다면:
 
@@ -241,9 +259,8 @@ sudo rm /Library/LaunchDaemons/io.github.m-kim77.cheoma.fanhelper.plist /Library
 
 ## 문제가 생기면
 
-- **"손상되었기 때문에 열 수 없습니다"**: 공증받지 않은 앱을 내려받으면 macOS가 이렇게 말하기도 한다. `xattr -dr com.apple.quarantine /Applications/Cheoma.app`을 실행하고 다시 연다.
 - **메뉴바에 `⌄`가 안 보인다**: 메뉴바가 꽉 차면 Cheoma 아이콘도 노치 뒤로 숨을 수 있다. 메뉴바 앱을 한두 개 끄고, ⌘를 누른 채 `⌄`를 시계 쪽(오른쪽)으로 끌어 둔다. 옮긴 자리는 macOS가 기억한다.
-- **가려진 아이콘이 안 눌린다**: [업데이트](#업데이트)의 3번을 본다.
+- **가려진 아이콘이 안 눌린다**: 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Cheoma를 `−`로 지우고 다시 허용한다. [0.3.0 이하에서 올린 뒤](#030-이하에서-올릴-때) 한 번은 해야 한다.
 - **대시보드가 안 열린다**: 노치 바로 위에 마우스를 올린다. 노치가 없는 맥에서는 화면 위 가운데에 작은 검은 노치를 그린다.
 - **값이 "—"로 나온다**: 구성요소별 전력(IOReport)과 전력·온도·팬 센서(SMC)는 Apple이 공개하지 않은 인터페이스라, macOS 업데이트로 막히면 그 값만 비어 보인다.
 - **로그**: `~/Library/Logs/Cheoma.log`, 팬 도우미는 `/var/log/io.github.m-kim77.cheoma.fanhelper.log`.
@@ -291,7 +308,7 @@ open ~/Applications/Cheoma.app
 - 설정: `defaults read io.github.m-kim77.cheoma`
 - 그래프 기록: `~/Library/Application Support/Cheoma/history.plist`
 - 오류 로그: `~/Library/Logs/Cheoma.log`
-- 팬 도우미: `/Library/PrivilegedHelperTools/io.github.m-kim77.cheoma.fanhelper`, `/Library/LaunchDaemons/io.github.m-kim77.cheoma.fanhelper.plist`. 설치할 때의 앱과 코드 서명(지정 요구사항)이 같은 앱에서 온 연결만, 메시지마다 확인하고 받는다. ad-hoc 서명 릴리스는 업데이트할 때마다, 인증서로 서명한 빌드는 인증서가 바뀔 때 팬 탭에 "다시 설치"가 뜬다. 설치할 때는 관리자 셸이 도우미를 root 폴더로 복사한 뒤 서명을 확인하고 설치한다.
+- 팬 도우미: `/Library/PrivilegedHelperTools/io.github.m-kim77.cheoma.fanhelper`, `/Library/LaunchDaemons/io.github.m-kim77.cheoma.fanhelper.plist`. 설치할 때의 앱과 코드 서명(지정 요구사항)이 같은 앱에서 온 연결만, 메시지마다 확인하고 받는다. 서명한 인증서나 도우미 버전이 바뀌면 팬 탭에 "다시 설치"가 뜬다 (ad-hoc으로 서명한 0.3.0까지는 업데이트할 때마다 떴다). 설치할 때는 관리자 셸이 도우미를 root 폴더로 복사한 뒤 서명을 확인하고 설치한다.
 
 구조:
 
