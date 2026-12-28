@@ -12,13 +12,17 @@ enum AgentAccounts {
         /// Claude Code가 마지막으로 받아 둔 한도와 받은 시각
         var limits: [UsageWindow] = []
         var limitsFetchedAt: Date?
+
+        var cachedLimits: LimitSnapshot? {
+            limitsFetchedAt.flatMap { limits.isEmpty ? nil : LimitSnapshot(windows: limits, date: $0) }
+        }
     }
 
     /// 그 설정 폴더의 계정 파일
     static func claudeFile(configDir: URL, home: URL) -> URL {
         let inside = configDir.appendingPathComponent(".claude.json")
         // 기본 폴더는 홈의 ~/.claude.json에 로그인 정보가 있다. ~/.claude/.claude.json이 따로 있어도 로그인 정보는 없다
-        if configDir.standardizedFileURL.path == home.appendingPathComponent(".claude").standardizedFileURL.path {
+        if AgentResume.isDefault(configDir: configDir.path, home: home.path) {
             return home.appendingPathComponent(".claude.json")
         }
         return inside
@@ -28,13 +32,10 @@ enum AgentAccounts {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = object["oauthAccount"] as? [String: Any] else { return nil }
         var account = Claude(email: oauth["emailAddress"] as? String, plan: planName(oauth))
-        if let cached = object["cachedUsageUtilization"] as? [String: Any],
-           let utilization = cached["utilization"] as? [String: Any] {
-            account.limits = [("five_hour", 300), ("seven_day", 10_080)].compactMap { key, minutes in
-                guard let window = utilization[key] as? [String: Any],
-                      let used = (window["utilization"] as? NSNumber)?.doubleValue else { return nil }
-                return UsageWindow(usedPercent: used, windowMinutes: minutes, resetsAt: (window["resets_at"] as? String).flatMap(date))
-            }
+        // 같은 폴더에서 다른 계정으로 다시 로그인했으면 받아 둔 한도는 앞 계정 것이다
+        if let cached = object["cachedUsageUtilization"] as? [String: Any], let utilization = cached["utilization"] as? [String: Any],
+           cached["accountUuid"] == nil || cached["accountUuid"] as? String == oauth["accountUuid"] as? String {
+            account.limits = ClaudeLimitsQuery.windows(utilization)
             account.limitsFetchedAt = (cached["fetchedAtMs"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
         }
         return account

@@ -2,7 +2,7 @@ import Foundation
 
 /// 에이전트 설정에 Cheoma 훅을 넣고 뺀다.
 /// - Claude Code: 설정 폴더마다 settings.json의 hooks에 Cheoma 항목을 합쳐 넣고, 상태 줄(statusLine)이 비어 있으면 Cheoma 상태 줄을 건다
-///   (구독 한도는 상태 줄 입력으로만 받을 수 있다). 다른 설정과 훅은 그대로 두고, 처음 고치기 전에 백업한다
+///   (터미널 세션이 쓰는 대로 구독 한도를 받는다). 다른 설정과 훅은 그대로 두고, 처음 고치기 전에 백업한다
 /// - Codex: config.toml의 notify가 비어 있을 때만 넣는다 (notify는 프로그램 하나만 받아서, 다른 것이 있으면 건드리지 않는다)
 /// 훅 명령은 지금 실행 중인 Cheoma 실행 파일을 부른다. 앱이 없어져도 에이전트가 오류를 내지 않게 `[ -x … ]`로 감싼다
 enum HookInstaller {
@@ -19,7 +19,7 @@ enum HookInstaller {
     enum StatusLineState: Equatable, Sendable {
         case notInstalled
         case installed
-        /// 다른 상태 줄이 있어서 건드리지 않는다 (구독 한도는 못 받는다)
+        /// 다른 상태 줄이 있어서 건드리지 않는다 (구독 한도는 탭을 볼 때 Claude Code에 묻는 값만 쓴다)
         case occupied(String)
     }
 

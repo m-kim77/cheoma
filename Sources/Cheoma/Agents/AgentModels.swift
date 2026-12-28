@@ -156,10 +156,64 @@ struct AgentProcess: Hashable, Sendable {
 }
 
 /// 최근 5시간 · 1주 같은 사용 한도 구간 하나
-struct UsageWindow: Equatable, Sendable {
+struct UsageWindow: Equatable, Sendable, Identifiable {
     var usedPercent: Double
     var windowMinutes: Int
     var resetsAt: Date?
+    /// 모델 하나에만 걸린 한도면 그 이름 ("Fable"). 계정 전체 한도면 nil
+    var scope: String?
+
+    /// 파일과 CLI에서 온 값이라 말이 안 되는 숫자는 여기서 거른다 (너무 큰 수를 글자로 바꾸다 앱이 멈춘다)
+    init(usedPercent: Double, windowMinutes: Int, resetsAt: Date?, scope: String? = nil) {
+        self.usedPercent = usedPercent.isFinite ? min(max(usedPercent, 0), 100) : 0
+        self.windowMinutes = windowMinutes
+        self.resetsAt = resetsAt.flatMap { Self.validResets.contains($0) ? $0 : nil }
+        self.scope = scope
+    }
+
+    /// 1970년 ~ 2100년
+    private static let validResets = Date(timeIntervalSince1970: 0)...Date(timeIntervalSince1970: 4_102_444_800)
+
+    var id: String { "\(windowMinutes)-\(scope ?? "")" }
+
+    /// 지금 쓴 비율. 초기화 시각이 지난 값은 지난 구간 것이라, 새로 받기 전에는 지금 얼마나 썼는지 모른다 (nil)
+    func percent(at now: Date) -> Double? {
+        if let resetsAt, resetsAt <= now { return nil }
+        return usedPercent
+    }
+
+    /// 받아 둔 한도에 더 새로 받은 값을 합친다. 새 값에 없는 구간은 그대로 둔다:
+    /// 상태 줄에는 모델별 한도가 없고, 초기화 시각이 지난 구간도 빠져서 온다
+    static func merging(_ old: [UsageWindow], with new: [UsageWindow]) -> [UsageWindow] {
+        (new + old.filter { window in !new.contains { $0.id == window.id } }).sortedForDisplay()
+    }
+}
+
+extension [UsageWindow] {
+    /// 짧은 구간부터, 같은 구간이면 계정 전체 한도 먼저
+    func sortedForDisplay() -> [UsageWindow] {
+        sorted { ($0.windowMinutes, $0.scope ?? "") < ($1.windowMinutes, $1.scope ?? "") }
+    }
+
+    /// 계정 전체에 걸린 한도만 (모델별 한도는 뺀다)
+    var accountWide: [UsageWindow] { filter { $0.scope == nil } }
+
+    /// 가장 많이 찬 한도: 이것부터 막힌다. 같으면 짧은 구간. 모두 초기화가 지나 모르면 가장 짧은 구간
+    func tightest(at now: Date) -> UsageWindow? {
+        let sorted = sortedForDisplay()
+        let known = sorted.compactMap { window in window.percent(at: now).map { (window: window, percent: $0) } }
+        return known.max { $0.percent < $1.percent }?.window ?? sorted.first
+    }
+}
+
+/// CLI가 알려 준 계정 하나의 한도 (AgentLimitsPoller). 파일에 남은 기록과 달리 그 계정 전체의 지금 값이다
+struct LimitSnapshot: Equatable, Sendable {
+    var windows: [UsageWindow]
+    /// "plus" … (Codex만 알려 준다)
+    var plan: String?
+    /// 구독 로그인이 없다 (로그아웃했거나 풀렸다)
+    var isSignedOut = false
+    var date: Date
 }
 
 /// Codex 사용량 (Codex 세션 기록의 rate_limits)
@@ -170,8 +224,10 @@ struct CodexUsage: Equatable, Sendable {
     var secondary: UsageWindow?
     /// "plus", "pro" …
     var plan: String?
-    /// 이 값을 기록한 시각 (Codex를 마지막으로 쓴 때). 오래됐으면 지금은 더 회복돼 있다
+    /// 이 값을 기록한 시각 (Codex를 마지막으로 쓴 때, 또는 Codex에 물은 때)
     var updatedAt: Date
+
+    var windows: [UsageWindow] { [primary, secondary].compactMap { $0 } }
 }
 
 /// Claude Code 사용량 (설정 폴더 하나 = 계정 하나)
@@ -185,10 +241,12 @@ struct ClaudeUsage: Equatable, Sendable {
     var blockCostUSD: Double
     var blockStartedAt: Date?
     var blockEndsAt: Date?
-    /// 구독의 5시간 · 주간 한도 (Cheoma 상태 줄이 받아 둔 값). 상태 줄을 연결하지 않았거나 아직 요청이 없었으면 비어 있다
+    /// 구독의 5시간 · 주간 한도와 모델별 주간 한도 (Claude Code에 물은 값, 못 물었으면 상태 줄이 받아 둔 값). 받은 적이 없으면 비어 있다
     var limits: [UsageWindow] = []
-    /// limits를 받은 시각 (그 계정으로 Claude Code를 마지막으로 쓴 때)
+    /// limits를 받은 시각
     var limitsUpdatedAt: Date?
+    /// 구독 계정인데 로그인이 풀려 있다
+    var isSignedOut = false
     /// 설정 폴더 전체 경로 (이 계정으로 실행할 때 CLAUDE_CONFIG_DIR)
     var configDir: String = ""
     /// 로그인한 계정 (.claude.json의 oauthAccount)
@@ -265,8 +323,14 @@ struct CodexAccountUsage: Equatable, Sendable {
     var home: String
     /// 로그인 (<폴더>/auth.json)
     var login: AgentAccounts.Codex?
-    /// 5시간 · 주간 한도 (기록에서)
+    /// 5시간 · 주간 한도 (기록과 Codex에 물은 값 중 새것)
     var usage: CodexUsage?
+    /// ChatGPT 계정인데 로그인이 풀려 있다
+    var isSignedOut = false
+
+    var windows: [UsageWindow] { usage?.windows ?? [] }
+    /// 서버가 알려 준 요금제가 먼저다 (로그인 토큰 안의 요금제는 바꾼 뒤에도 옛 것이 남는다)
+    var plan: String? { usage?.plan ?? login?.plan }
 }
 
 /// 에이전트 훅이 보낸 이벤트 (Claude Code 훅, Codex notify)

@@ -3,25 +3,15 @@ import Foundation
 // Claude Code 기록 (<설정 폴더>/projects/<작업 폴더>/<세션>.jsonl, 하위 에이전트는 <세션>/subagents/**.jsonl) 읽기.
 //
 // 비용: cost-state(세션 누적 비용)는 세션이 끝날 때만, 시각 없이 기록된다. 그래서 오늘 · 5시간 구간으로 나눌 수 없고 돌고 있는 세션에는 아예 없다.
-// 대신 cost-state의 모델별 토큰과 비용으로 모델별 단가를 배우고(가격표를 코드에 넣지 않는다), 응답마다 기록된 토큰에 곱한다.
-// 실제 기록으로 확인한 요금 구조: 입력 단가를 1로 놓으면 출력 5, 캐시 읽기 0.05, 5분 캐시 쓰기 1.25, 1시간 캐시 쓰기 2.
-// 하위 에이전트가 없는 세션 61개에서 이 계산이 cost-state와 소수점까지 맞았다
+// 대신 응답마다 기록된 토큰에 모델별 단가를 곱한다 (`ClaudePricing`: 단가는 cost-state로 배우고, 배운 게 없으면 공식 가격표)
 
 extension AgentUsageReader {
-    enum ClaudePricing {
-        /// 입력 토큰 단가로 환산한 무게. 비용 = 모델 단가 × 무게
-        static func weight(input: Int, output: Int, cacheRead: Int, cacheCreation: Int, cacheCreation5m: Int) -> Double {
-            // 5분 · 1시간 구분이 없으면 1시간으로 본다 (Claude Code 기본값. 구분이 없는 옛 기록도 이렇게 해야 cost-state와 맞는다)
-            let oneHour = max(0, cacheCreation - cacheCreation5m)
-            return Double(input) + 5 * Double(output) + 0.05 * Double(cacheRead) + 1.25 * Double(cacheCreation5m) + 2 * Double(oneHour)
-        }
-    }
-
     /// 어시스턴트 응답 하나의 사용량
     struct ClaudeRecord {
         var time: Double
         var model: Int
-        var weight: Double
+        /// 비용을 셈할 양
+        var billed: ClaudeTokens
         var tokens: Int
     }
 
@@ -34,8 +24,8 @@ extension AgentUsageReader {
         let sessionID: String
         /// 파일 안 중복 제거 (스트리밍 중에는 같은 메시지가 여러 줄로 기록된다)
         var keys = Set<Int>()
-        /// 파일 전체의 모델별 무게 (세션 비용용)
-        var weights: [Int: Double] = [:]
+        /// 파일 전체의 모델별 토큰 (세션 비용용)
+        var billed: [Int: ClaudeTokens] = [:]
         var cwd: String?
         var title: String?
         var summary: String?
@@ -60,6 +50,8 @@ extension AgentUsageReader {
         var needsSort = false
         /// 지난번에 본 최상위 기록 파일들 (경로, 상태). 최근 세션 목록과 단가 배우기에 쓴다
         var sessionFiles: [(path: String, stat: JSONLFile.Stat)] = []
+        /// 진행 중인 5시간 구간의 시작 (실제 구간을 모를 때 셈한 것)
+        var blockStart: Double?
 
         init(dir: String) { self.dir = dir }
 
@@ -73,9 +65,16 @@ extension AgentUsageReader {
 
     /// 세션 끝의 cost-state 하나
     struct CostStateSample {
+        struct Model {
+            var tokens: ClaudeTokens
+            /// 토큰 값만 (웹 검색 값은 뺐다)
+            var cost: Double
+            /// 5분 · 1시간 캐시 쓰기를 나눠 적었다. 옛 기록은 합만 있어서 비용과 정확히 맞지 않는다
+            var hasCacheSplit: Bool
+        }
+
         var totalCostUSD: Double
-        /// 모델 이름 → (무게, 비용)
-        var models: [String: (weight: Double, cost: Double)]
+        var models: [String: Model]
         var hasUnknownModelCost: Bool
     }
 
@@ -170,6 +169,7 @@ extension AgentUsageReader {
 
         guard let usage, let model, j.isString(model), !j.stringValue(model, is: "<synthetic>") else { return }
         var input = 0, output = 0, cacheRead = 0, cacheCreation = 0, cacheCreation5m = 0
+        var isFast = false
         j.forEachMember(ofObjectAt: usage.lowerBound) { key, value in
             if j.key(key, is: "input_tokens") {
                 input = j.int(value) ?? 0
@@ -181,27 +181,29 @@ extension AgentUsageReader {
                 cacheCreation = j.int(value) ?? 0
             } else if j.key(key, is: "cache_creation"), j.isObject(value) {
                 if let five = j.member("ephemeral_5m_input_tokens", ofObjectAt: value.lowerBound) { cacheCreation5m = j.int(five) ?? 0 }
+            } else if j.key(key, is: "speed") {
+                isFast = j.stringValue(value, is: "fast")
             }
             return true
         }
         let tokens = input + output + cacheRead + cacheCreation
         guard tokens > 0 else { return }
-        let weight = ClaudePricing.weight(input: input, output: output, cacheRead: cacheRead,
-                                          cacheCreation: cacheCreation, cacheCreation5m: cacheCreation5m)
+        let billed = ClaudePricing.tokens(input: input, output: output, cacheRead: cacheRead,
+                                          cacheCreation: cacheCreation, cacheCreation5m: cacheCreation5m, isFast: isFast)
         let modelID = modelIndex(j, model)
 
         let key: Int? = if let id, let requestID, j.isString(id), j.isString(requestID) { j.hash(id, requestID) } else { nil }
         if let key {
             guard file.keys.insert(key).inserted else { return }
         }
-        file.weights[modelID, default: 0] += weight
+        file.billed[modelID] = (file.billed[modelID] ?? ClaudeTokens()) + billed
 
         guard let timestamp, let time = j.date(timestamp), time >= windowStart else { return }
         if let key {
             guard account.seen.insert(key).inserted else { return }
         }
         if let last = account.records.last, last.time > time { account.needsSort = true }
-        account.records.append(ClaudeRecord(time: time, model: modelID, weight: weight, tokens: tokens))
+        account.records.append(ClaudeRecord(time: time, model: modelID, billed: billed, tokens: tokens))
     }
 
     /// 사용자 줄이 차례를 끝내는지. 도구 결과나 새 지시는 차례 중, 중단 · 로컬 명령(/model 등)은 다음 지시를 기다리는 상태
@@ -264,7 +266,7 @@ extension AgentUsageReader {
             guard let type = j.member("type", ofObjectAt: 0), j.stringValue(type, is: "cost-state") else { return }
             var total = 0.0
             var unknown = false
-            var models: [String: (Double, Double)] = [:]
+            var models: [String: CostStateSample.Model] = [:]
             j.forEachMember(ofObjectAt: 0) { key, value in
                 if j.key(key, is: "totalCostUSD") {
                     total = j.double(value) ?? 0
@@ -274,6 +276,8 @@ extension AgentUsageReader {
                     j.forEachMember(ofObjectAt: value.lowerBound) { modelKey, usage in
                         var input = 0, output = 0, cacheRead = 0, cacheCreation = 0, cacheCreation5m = 0
                         var cost = 0.0
+                        var webSearches = 0
+                        var hasCacheSplit = false
                         j.forEachMember(ofObjectAt: usage.lowerBound) { k, v in
                             if j.key(k, is: "inputTokens") {
                                 input = j.int(v) ?? 0
@@ -285,44 +289,26 @@ extension AgentUsageReader {
                                 cacheCreation = j.int(v) ?? 0
                             } else if j.key(k, is: "cacheCreationEphemeral5mInputTokens") {
                                 cacheCreation5m = j.int(v) ?? 0
+                                hasCacheSplit = true
+                            } else if j.key(k, is: "webSearchRequests") {
+                                webSearches = j.int(v) ?? 0
                             } else if j.key(k, is: "costUSD") {
                                 cost = j.double(v) ?? 0
                             }
                             return true
                         }
                         let name = String(decoding: UnsafeBufferPointer(start: j.base + modelKey.lowerBound, count: modelKey.count), as: UTF8.self)
-                        let weight = ClaudePricing.weight(input: input, output: output, cacheRead: cacheRead,
+                        let tokens = ClaudePricing.tokens(input: input, output: output, cacheRead: cacheRead,
                                                           cacheCreation: cacheCreation, cacheCreation5m: cacheCreation5m)
-                        models[name] = (weight, cost)
+                        models[name] = CostStateSample.Model(tokens: tokens, cost: cost - Double(webSearches) * ClaudePricing.webSearchCost,
+                                                             hasCacheSplit: hasCacheSplit || cacheCreation == 0)
                         return true
                     }
                 }
                 return true
             }
-            sample = CostStateSample(totalCostUSD: total, models: models.mapValues { (weight: $0.0, cost: $0.1) }, hasUnknownModelCost: unknown)
+            sample = CostStateSample(totalCostUSD: total, models: models, hasUnknownModelCost: unknown)
         }
         return sample
-    }
-
-    /// 모델별 단가 (무게 1당 달러). 세션마다 비용 ÷ 무게의 중앙값
-    static func learnRates(from samples: [CostStateSample]) -> [String: Double] {
-        var perModel: [String: [Double]] = [:]
-        for sample in samples where !sample.hasUnknownModelCost {
-            for (model, usage) in sample.models where usage.weight >= 1_000 && usage.cost > 0 {
-                perModel[model, default: []].append(usage.cost / usage.weight)
-            }
-        }
-        return perModel.mapValues { values in
-            let sorted = values.sorted()
-            return sorted[sorted.count / 2]
-        }
-    }
-
-    /// 배운 적 없는 모델은 같은 계열(opus · sonnet · haiku …)에서 이름이 가장 뒤인(대개 최신) 모델 단가를 빌린다
-    static func rate(for model: String, in rates: [String: Double]) -> Double? {
-        if let rate = rates[model] { return rate }
-        let families = ["opus", "sonnet", "haiku", "fable"]
-        guard let family = families.first(where: { model.contains($0) }) else { return nil }
-        return rates.filter { $0.key.contains(family) }.max { $0.key < $1.key }?.value
     }
 }

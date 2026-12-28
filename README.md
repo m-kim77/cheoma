@@ -118,13 +118,13 @@ The **에이전트** (Agents) tab watches the coding agents running in your term
 
 - **State**: each session shows **작업 중** (Working), **선택 기다림** (Waiting for a choice) or **입력 기다림** (Waiting for input). When an agent asks something or finishes its turn, an alert appears beside the notch. Hover over the alert to open that session.
 - **Answer from the notch**: see the agent's screen, pick a numbered choice, or type a reply. **터미널로 가기** (Go to terminal) brings its window to the front. In Terminal.app tabs Cheoma can only send text and Return; tmux sessions get every key.
-- **Subscription limits**: the bar at the top shows how much of the 5-hour and weekly limits Codex and each Claude account have used. The people button lists every signed-in account with its email and plan. In the Settings window you can show Claude as an estimated API cost instead.
+- **Subscription limits**: the bar at the top shows how much of its 5-hour and weekly limits each Codex, Claude and Antigravity account has used. While the tab is open, Cheoma asks the `claude`, `codex` and `agy` you have installed for the current numbers, so what you use in the desktop apps, on the web or on another device counts too. No model is called. The people button lists every account with its email, plan and model-specific limits, and says when one needs signing in again. In the Settings window you can show Claude as an estimated API cost instead.
 - **Several Claude accounts**: Cheoma finds `~/.claude` and every `~/.claude-*` folder you use with `CLAUDE_CONFIG_DIR`, and labels each session with its account. Codex works the same way with `~/.codex` and `~/.codex-*` folders used with `CODEX_HOME`.
 - **Add an account**: Settings › 계정 › 계정 추가 makes the next `~/.claude-accountN` or `~/.codex-accountN` folder, appends `alias claudeN=…` (or `codexN`) to your shell file, and starts the login in Terminal.
-- **Antigravity limits**: the weekly limits of the Antigravity CLI account (Gemini, Claude · GPT) come from `agy -p /usage`, which does not call a model. It runs every 15 minutes, or every 5 while an agy session is open.
+- **Antigravity limits**: the 5-hour and weekly limits of the Antigravity CLI account (Gemini, Claude · GPT) come from `agy usage --json`. It takes more than 5 seconds to answer, so Cheoma also asks once after it starts and again after you use `agy`, even while the tab is closed. `agy` starts your MCP servers each time it is asked and has no setting to skip them.
 - **Local models**: when Ollama, LM Studio (with its server on), Unsloth Studio or a llama.cpp `llama-server` is running, the accounts view shows which models are loaded and how much memory they use. The usage strip shows them too when there is room.
 - **Only the agents you use**: turn off any agent in Settings › 에이전트 and it leaves the session list, the launcher, the usage strip and alerts.
-- **New agent**: **+** starts an agent in a folder you pick, in a new tmux session. For Claude Code you can pick the account; by default it's the one with the most of its 5-hour limit left.
+- **New agent**: **+** starts an agent in a folder you pick, in a new tmux session. For Claude Code and Codex you can pick the account; by default it's the one with the most room left in its limits.
 - **Resume**: click a session under **최근 기록** (Recent) and choose **이어서 하기** (Resume). To move a conversation to another Claude account, for example when one runs out, choose that account instead. Cheoma copies the conversation there and leaves the original in place. Claude Code may ask whether you trust the folder the first time that account opens it.
 - Drag the **크기 조절** (Resize) handle at the bottom right to set the tab’s width and height. The tab remembers its size the next time you open the app. Double-click the handle to restore the default.
 - **Text size**: the 가 buttons in the gear pane, or the Settings window, make the text 115%, 130% or 150% bigger. The tab grows with it. The terminal preview has its own size: **−** and **+** at its top-right corner go from **맞춤** (Fit, shrinks so the longest line fits) up to 20 pt, wrapping lines that don't fit.
@@ -132,7 +132,7 @@ The **에이전트** (Agents) tab watches the coding agents running in your term
 To set it up, click the gear button in the Agents tab:
 
 - **Terminal 연결** (Connect Terminal) lets Cheoma read and answer sessions in Terminal.app tabs. tmux sessions don't need it.
-- **모두 연결** (Connect all) adds Cheoma's hooks so alerts arrive the moment something happens. For Claude Code it edits `settings.json` in each config folder, and also sets the status line if you don't have one, which keeps the limits up to date. For Codex it sets `notify` in `config.toml` if nothing else uses it. Other settings are left alone, and the original file is kept as `.cheoma-backup`. **연결 해제** (Disconnect) in Settings › 에이전트 (Agents) removes only Cheoma's entries.
+- **모두 연결** (Connect all) adds Cheoma's hooks so alerts arrive the moment something happens. For Claude Code it edits `settings.json` in each config folder, and also sets the status line if you don't have one, which shows the limits there and records them as you go. For Codex it sets `notify` in `config.toml` if nothing else uses it. Other settings are left alone, and the original file is kept as `.cheoma-backup`. **연결 해제** (Disconnect) in Settings › 에이전트 (Agents) removes only Cheoma's entries.
 - New agents and resuming need tmux: `brew install tmux`.
 
 Claude Code also runs on its own sometimes while you're away: it compacts an idle conversation before its cache expires, and writes a recap for when you come back. Both use a little of your plan. Cheoma shows these as waiting, without alerts. To turn them off, add `"idleCompaction": false` to `settings.json`, and turn off recaps in `/config`.
@@ -192,9 +192,11 @@ The dashboard, sensors and alerts need no permission.
 
 ## Privacy
 
-The only thing Cheoma sends over the network is the update check. Shortly after launch and then once a day, it asks GitHub for the latest release (`api.github.com/repos/m-kim77/cheoma/releases/latest`). The request carries the app name and version (`Cheoma/0.3.0`) and, like any web request, your IP address. Nothing else: no analytics, no accounts, and everything Cheoma measures stays on your Mac.
+The only thing Cheoma itself sends over the network is the update check. Shortly after launch and then once a day, it asks GitHub for the latest release (`api.github.com/repos/m-kim77/cheoma/releases/latest`). The request carries the app name and version (`Cheoma/0.3.0`) and, like any web request, your IP address. Nothing else: no analytics, no accounts, and everything Cheoma measures stays on your Mac.
 
-To turn the check off, switch off **자동으로 업데이트 확인** (Check for updates automatically) in Settings › 업데이트 (Updates). Cheoma then makes no network requests at all.
+To turn the check off, switch off **자동으로 업데이트 확인** (Check for updates automatically) in Settings › 업데이트 (Updates). Cheoma itself then makes no network requests.
+
+To show your subscription limits, Cheoma also runs the `claude`, `codex` and `agy` you have installed. They contact Anthropic, OpenAI and Google with the sign-in they already have, as when you run `/usage` yourself, and may make other requests of their own. No model is called, and Cheoma does not send your sign-in anywhere. While the limits are on screen, `claude` and `codex` are asked about once a minute and `agy` about every 5 minutes. At other times only `agy` is asked: once after Cheoma starts, then at most every 15 minutes and only if you have used `agy` since. To stop this, switch off **CLI에서 한도 확인** (Check limits with the CLIs) in Settings › 에이전트 (Agents). The limits then come only from what terminal sessions leave on your Mac.
 
 The Agents tab reads files the agents keep on your Mac (session status, conversation logs and the account and limit info they save) and terminal screens. It changes agent settings only when you click **모두 연결** (Connect all), and copies a conversation only when you resume it in another account.
 
@@ -275,6 +277,8 @@ Developer options:
 | `--stats` | Print sensor readings for 3 seconds without UI |
 | `--menubar-items` | List menu bar icons and whether they are hidden |
 | `--render <folder>` | Save the notch UI as PNGs and check that every tab fits its open size (debug builds, no screen recording permission needed) |
+| `--render <folder> --only live --window` | Draw only the agents tab, with this Mac's real sessions and limits (`agents` and `settings` draw those screens with sample data) |
+| `--usage` | Print the limits the CLIs report, token use, estimated cost and recent sessions |
 | `--bench [seconds] [tab]` | Measure sensor read times, and CPU usage, graph draws and layout passes per state |
 | `--notify "text" [--symbol name] [--color green]` | Show an alert in the running app |
 

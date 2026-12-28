@@ -4,7 +4,8 @@ import AVFoundation
 import SwiftUI
 
 /// `Cheoma --render <폴더>`: 화면 기록 권한 없이 노치 UI를 PNG로 그려서 레이아웃을 확인한다 (개발용).
-/// 그래프는 24시간치 가짜 기록으로 채운다.
+/// 그래프는 24시간치 가짜 기록으로 채운다. `--live`: 이 맥의 진짜 세션 · 사용량으로 에이전트 탭도 그린다.
+/// `--only live|agents|settings`: 그 부분만 그린다 (전부 그리면 1분 넘게 걸린다)
 @MainActor
 enum PreviewRenderer {
     static func run(outputDirectory: String) {
@@ -34,6 +35,15 @@ enum PreviewRenderer {
         let agents = AgentStore.preview()
         model.notchSize = CGSize(width: 220, height: 38)
         model.theme = .basic
+        if let index = CommandLine.arguments.firstIndex(of: "--only"), index + 1 < CommandLine.arguments.count {
+            switch CommandLine.arguments[index + 1] {
+            case "live": renderLive(model: model, stats: stats, fans: fans, folder: folder)
+            case "agents": renderAgents(model: model, stats: stats, fans: fans, agents: agents, folder: folder)
+            case "settings": renderSettings(model: model, agents: agents, folder: folder)
+            default: print("--only live|agents|settings")
+            }
+            return
+        }
 
         // 가장 긴 문구까지 귀 안에 들어가는지 본다
         let alerts = [NotchAlert(symbol: "bolt.fill", tint: .green, text: "충전 중 90%"),
@@ -94,22 +104,29 @@ enum PreviewRenderer {
         renderAgents(model: model, stats: stats, fans: fans, agents: agents, folder: folder)
         renderSettings(model: model, agents: agents, folder: folder)
         checkOverflow(model: model, stats: stats, fans: fans, agents: agents)
-        // `--live`: 이 맥의 진짜 세션 · 사용량으로 에이전트 탭을 그린다 (개인 정보가 보이니 문서 그림으로 쓰지 않는다)
-        if CommandLine.arguments.contains("--live") {
-            let live = AgentStore()
-            live.isVisible = true
-            live.start()
-            // Antigravity 한도는 agy에 묻는 데 몇 초 걸린다
-            RunLoop.main.run(until: Date().addingTimeInterval(10))
-            AgentReplyField.drawsPlaceholderOnly = true
-            model.previewOpen(.agents)
-            render(NotchView(model: model, stats: stats, fans: fans, agents: live), to: folder.appendingPathComponent("agents-live.png"))
-            AgentsTab.previewPane = .accounts
-            render(NotchView(model: model, stats: stats, fans: fans, agents: live), to: folder.appendingPathComponent("agents-live-accounts.png"))
-            AgentsTab.previewPane = .launcher
-            render(NotchView(model: model, stats: stats, fans: fans, agents: live), to: folder.appendingPathComponent("agents-live-launcher.png"))
+        if CommandLine.arguments.contains("--live") { renderLive(model: model, stats: stats, fans: fans, folder: folder) }
+    }
+
+    /// 이 맥의 진짜 세션 · 사용량으로 그린 에이전트 탭 (개인 정보가 보이니 문서 그림으로 쓰지 않는다).
+    /// 스크롤 안까지 보려면 `--window`와 같이 쓴다. 탭 크기 · 글자 크기는 `-agents.baseSize '"{1002, 541}"' -agents.textScale 1.15`로 바꿀 수 있다
+    private static func renderLive(model: NotchModel, stats: StatsStore, fans: FanController, folder: URL) {
+        let live = AgentStore()
+        live.isVisible = true
+        live.start()
+        // CLI가 답할 때까지 (agy가 5초쯤으로 가장 늦다)
+        let deadline = Date().addingTimeInterval(10)
+        while live.antigravityUsage == nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        AgentReplyField.drawsPlaceholderOnly = true
+        defer {
             AgentsTab.previewPane = nil
             AgentReplyField.drawsPlaceholderOnly = false
+        }
+        model.previewOpen(.agents)
+        for (name, pane) in [("agents-live", nil), ("agents-live-accounts", .accounts), ("agents-live-launcher", .launcher)] as [(String, AgentsPane?)] {
+            AgentsTab.previewPane = pane
+            render(NotchView(model: model, stats: stats, fans: fans, agents: live), to: folder.appendingPathComponent("\(name).png"),
+                   canvas: model.largestOpenSize)
         }
     }
 
@@ -187,6 +204,8 @@ enum PreviewRenderer {
                                   navigation: SettingsNavigation(tab: tab)),
                      size: CGSize(width: 560, height: 520), to: folder.appendingPathComponent("settings-\(name).png"))
         }
+        snapshot(AgentSettings(agents: agents).frame(width: 560, height: 900),
+                 size: CGSize(width: 560, height: 900), to: folder.appendingPathComponent("settings-agents-full.png"))
         // 받아쓰기 탭 전체 (스크롤해야 보이는 아래쪽까지): Apple, 그리고 whisper · 권한 없음 · fn
         snapshot(DictationSettingsTab(dictation: dictation).frame(width: 560, height: 1320),
                  size: CGSize(width: 560, height: 1320), to: folder.appendingPathComponent("settings-dictation-full.png"))

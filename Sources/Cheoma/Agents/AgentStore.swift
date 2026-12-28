@@ -57,10 +57,15 @@ final class AgentStore: ObservableObject {
     /// 새 에이전트로 고를 수 있는 것 (설치됐고 숨기지 않은 것)
     var launchableAgents: [AgentKind] { installedAgents.filter { !hiddenKinds.contains($0) } }
 
-    /// Antigravity CLI 한도 (agy에 따로 묻는다)
+    /// Antigravity CLI 한도 (기록 파일이 없어서 agy에 물은 것만)
     @Published private(set) var antigravityUsage: AntigravityUsage?
-    private var lastAntigravityRead = Date.distantPast
-    private var isReadingAntigravity = false
+    /// 계정 한도를 CLI에 묻는다. 끄면 파일에 남은 기록만 본다 (설정 › 에이전트)
+    static let asksLimitsKey = "agents.asksLimits"
+    /// 고른 적이 없으면 켜짐. `defaults`나 실행 인자로 준 "NO" 같은 글자도 꺼짐으로 읽는다
+    static func asksLimits(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: asksLimitsKey) == nil || defaults.bool(forKey: asksLimitsKey)
+    }
+    private let limits = AgentLimitsPoller()
 
     /// 숨긴 에이전트의 사용량을 뺀 것 (노치에 보여줄 것)
     var visibleUsage: AgentUsage {
@@ -130,6 +135,7 @@ final class AgentStore: ObservableObject {
     func start() {
         guard timer == nil else { return }
         observeHooks()
+        limits.onChange = { [weak self] in self?.limitsChanged() }
         queue.async {
             let tmux = TmuxBridge.shared.executable != nil
             let installed = Self.findInstalledAgents()
@@ -355,14 +361,15 @@ final class AgentStore: ObservableObject {
         let now = Date()
         let readUsage = now.timeIntervalSince(lastUsageRead) > (isVisible ? 10 : 30)
         if readUsage { lastUsageRead = now }
-        refreshAntigravityIfNeeded(now: now)
+        refreshLimits(isShown: isVisible, now: now)
         let plan = PollPlan(
             selectedID: isVisible ? selectedSession?.id : nil,
             terminalAllowed: terminalPermission == .granted,
             checkPermission: isVisible || tickCount % 15 == 0,
             lastCaptured: lastCaptured,
             wasActive: wasActive,
-            readUsage: readUsage)
+            readUsage: readUsage,
+            limits: limits.accounts)
         // 읽기 도구는 이 큐에서만 쓰므로 넘겨도 안전하다
         let reader = Unchecked(usageReader)
         queue.async {
@@ -381,24 +388,25 @@ final class AgentStore: ObservableObject {
         }
     }
 
-    /// agy 세션이 돌면 5분, 아니면 15분마다 (agy를 한 번 띄우는 데 몇 초 걸리고 로그 파일이 하나 생긴다)
-    private func refreshAntigravityIfNeeded(now: Date) {
-        guard !isReadingAntigravity, installedAgents.contains(.antigravity), !hiddenKinds.contains(.antigravity) else { return }
-        let running = sessions.contains { $0.kind == .antigravity && $0.state != .exited }
-        guard now.timeIntervalSince(lastAntigravityRead) > (running ? 300 : 900) else { return }
-        guard let executable = Self.executablePath(.antigravity) else { return }
-        isReadingAntigravity = true
-        lastAntigravityRead = now
-        DispatchQueue.global(qos: .utility).async {
-            let usage = AntigravityQuota.read(executable: executable)
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.isReadingAntigravity = false
-                    if let usage { self.antigravityUsage = usage }
-                }
-            }
-        }
+    /// 한도가 화면에 보이게 됐다 (설정 창의 계정 탭). 노치의 탭은 보이는 동안 poll이 알아서 묻는다
+    func showLimits() {
+        refreshLimits(isShown: true, now: Date())
+    }
+
+    /// 설치됐고 숨기지 않은 에이전트의 계정마다, 물을 때가 됐으면 한도를 묻는다
+    private func refreshLimits(isShown: Bool, now: Date) {
+        let sources = Self.asksLimits() ? usage.claude.map { AgentLimitsPoller.Source(kind: .claude, dir: $0.configDir) }
+            + usage.codex.map { AgentLimitsPoller.Source(kind: .codex, dir: $0.home) } + [AgentLimitsPoller.Source(kind: .antigravity)] : []
+        let antigravityUsedAt = usage.recentSessions.filter { $0.kind == .antigravity }.map(\.lastActivity).max()
+        limits.refresh(sources.filter { launchableAgents.contains($0.kind) }, isVisible: isShown, antigravityUsedAt: antigravityUsedAt, now: now)
+        if limits.antigravity == nil, antigravityUsage != nil { antigravityUsage = nil }
+    }
+
+    /// 새로 받은 한도를 기록과 합쳐 바로 보여준다
+    private func limitsChanged() {
+        if limits.antigravity != antigravityUsage { antigravityUsage = limits.antigravity }
+        lastUsageRead = .distantPast
+        poll()
     }
 
     /// @Published는 같은 값을 넣어도 뷰를 다시 그리게 하므로, 바뀐 것만 넣는다 (닫혀 있을 때 3초, 탭을 볼 때 1초마다 불린다)
@@ -749,10 +757,7 @@ final class AgentStore: ObservableObject {
 
     /// 에이전트 실행 파일 위치 (흔히 설치되는 폴더에서)
     nonisolated static func executablePath(_ kind: AgentKind) -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let folders = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.bun/bin",
-                       "\(home)/.npm-global/bin", "\(home)/.volta/bin", "\(home)/.cargo/bin", "\(home)/bin"]
-        return folders.map { "\($0)/\(kind.command)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        AgentCommandRunner.toolFolders().map { "\($0)/\(kind.command)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     // MARK: - 백그라운드에서 모으기
@@ -770,6 +775,8 @@ final class AgentStore: ObservableObject {
         var lastCaptured: [AgentSession.ID: Date]
         var wasActive: [AgentSession.ID: Bool]
         var readUsage: Bool
+        /// CLI에 물은 계정별 한도
+        var limits: [String: LimitSnapshot]
     }
 
     /// (테스트에서 apply에 넣어 보려고 private이 아니다)
@@ -873,7 +880,7 @@ final class AgentStore: ObservableObject {
             }
         }
 
-        return PollResult(date: now, items: items, usage: plan.readUsage ? usageReader.read() : nil,
+        return PollResult(date: now, items: items, usage: plan.readUsage ? usageReader.read(live: plan.limits) : nil,
                           permission: permission, error: failure)
     }
 

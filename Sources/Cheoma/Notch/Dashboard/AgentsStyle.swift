@@ -92,15 +92,36 @@ enum AgentsStyle {
         }
     }
 
+    /// 한도 이름: "5시간", "주간", 모델 하나에만 걸린 한도면 "Fable 주간"
+    static func windowName(_ window: UsageWindow) -> String {
+        [window.scope, windowName(minutes: window.windowMinutes)].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// 사용 한도 구간 이름: 300분 → "5시간", 1주 → "주간"
     static func windowName(minutes: Int) -> String {
         switch minutes {
+        case ...0: "한도"
         case 10_080: "주간"
         case 1_440: "하루"
         case let m where m % 1_440 == 0: "\(m / 1_440)일"
         case let m where m % 60 == 0: "\(m / 60)시간"
         default: "\(minutes)분"
         }
+    }
+
+    /// "39%". 초기화 시각이 지나 지금 값을 모르면 "–"
+    static func percent(_ value: Double?) -> String {
+        value.map { "\(Int($0.rounded()))%" } ?? "–"
+    }
+
+    /// "5시간 39% · 주간 23% · Fable 주간 5%"
+    static func limitSummary(_ windows: [UsageWindow], now: Date = Date()) -> String {
+        windows.map { "\(windowName($0)) \(percent($0.percent(at: now)))" }.joined(separator: " · ")
+    }
+
+    /// 단추에 붙이는 한도: 계정 전체 한도 중 가장 많이 찬 것 ("주간 61%"). 한도를 모르면 nil
+    static func tightestLimit(_ windows: [UsageWindow], now: Date = Date()) -> String? {
+        windows.accountWide.tightest(at: now).map { limitSummary([$0], now: now) }
     }
 
     static func usageColor(_ percent: Double) -> Color {
@@ -118,6 +139,12 @@ enum AgentsStyle {
         if folder.hasPrefix(".claude-") { return String(folder.dropFirst(".claude-".count)) }
         if folder.hasPrefix(".codex-") { return String(folder.dropFirst(".codex-".count)) }
         return folder.hasPrefix(".") ? String(folder.dropFirst()) : folder
+    }
+
+    /// 로그인이 풀린 계정에서 할 일
+    static func signInHelp(_ kind: AgentKind, dir: String) -> String {
+        let command = AgentResume.launchCommand(kind, configDir: dir)
+        return "터미널에서 실행하여 로그인: \(command) \(kind == .claude ? "auth login" : "login")"
     }
 
     /// 홈 폴더를 ~로 줄인다

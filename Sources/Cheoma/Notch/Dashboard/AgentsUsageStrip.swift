@@ -1,87 +1,98 @@
 import SwiftUI
 
-/// 에이전트 탭 맨 위: Codex 사용 한도 · Claude 계정별 구독 한도(또는 API 환산 비용), 새 에이전트 · 연결 설정 버튼
+/// 에이전트 탭 맨 위: Codex · Claude · Antigravity 계정별 사용 한도(Claude는 API 환산 비용으로 바꿀 수 있다), 새 에이전트 · 연결 설정 버튼
 struct AgentsUsageStrip: View {
     let usage: AgentUsage
     @Binding var pane: AgentsPane
     @AppStorage(ClaudeUsageDisplay.defaultsKey) private var display = ClaudeUsageDisplay.limits
     static let height: CGFloat = 38
 
+    /// 자리가 모자랄 때 줄이는 단계 하나
+    private struct Layout {
+        var limits = LimitsDensity.bars
+        /// 가장 많이 찬 한도 하나만 보여줄 에이전트
+        var tightestOnly: Set<AgentKind> = []
+        /// Codex 계정이 하나면 초기화 시각까지 보이는 큰 막대
+        var isCodexWide = false
+        var isCostCompact = true
+        var hasCompactButtons = true
+        /// 로컬 모델은 구독이 아니라서 자리가 모자라면 요약하고, 더 모자라면 뺀다
+        var local = LocalStyle.hidden
+        var scrolls = false
+
+        func density(_ kind: AgentKind) -> LimitsDensity { tightestOnly.contains(kind) ? .tightest : limits }
+    }
+
+    private enum LocalStyle { case full, summary, hidden }
+
     var body: some View {
-        // 로그인된 구독 계정은 빼지 않는다 (한도 기록이 아직 없어도 "한도 정보 없음"으로 보인다).
-        // 자리가 모자라면 단추 → 로컬 카드를 요약으로 → Codex · Claude 막대를 계정마다 하나로 → 로컬 빼기 순서로 줄이고,
-        // 그래도 모자라면 카드들을 옆으로 스크롤한다
-        let codex = usage.codex.filter { $0.login != nil || $0.usage?.primary != nil || $0.usage?.secondary != nil }
-        let named = codex.count > 1
-        // 로컬 모델은 구독이 아니라서 올라온 게 있을 때만, 자리가 모자라면 뺀다
-        let local = usage.local.filter { !$0.models.isEmpty }
+        // 단추 → 로컬 카드 → 막대 순서로 줄여서 5시간 · 주간 숫자를 끝까지 남긴다. 그래도 모자라면 Antigravity → Codex → Claude 순서로
+        // 가장 많이 찬 한도 하나만 남기고, 그것도 안 들어가면 카드들을 옆으로 스크롤한다
         ViewThatFits(in: .horizontal) {
-            row(codex: codex, named: named, codexCompact: false, claude: usage.claude, local: local, compact: false, compactButtons: false)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: false, compactButtons: false)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: false, compactButtons: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: true, compactButtons: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: true, compactButtons: true,
-                localCompact: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: true, compactButtons: true,
-                localCompact: true, codexFirstOnly: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: local, compact: true, compactButtons: true,
-                localCompact: true, codexFirstOnly: true, claudeFirstOnly: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: [], compact: true, compactButtons: true,
-                codexFirstOnly: true, claudeFirstOnly: true)
-            row(codex: codex, named: named, codexCompact: true, claude: usage.claude, local: [], compact: true, compactButtons: true,
-                codexFirstOnly: true, claudeFirstOnly: true, scrolls: true)
+            row(Layout(isCodexWide: true, isCostCompact: false, hasCompactButtons: false, local: .full))
+            row(Layout(isCostCompact: false, hasCompactButtons: false, local: .full))
+            row(Layout(isCostCompact: false, local: .full))
+            row(Layout(local: .full))
+            row(Layout(local: .summary))
+            row(Layout(limits: .numbers, local: .summary))
+            row(Layout(limits: .numbers))
+            row(Layout(limits: .numbers, tightestOnly: [.antigravity]))
+            row(Layout(limits: .numbers, tightestOnly: [.antigravity, .codex]))
+            row(Layout(limits: .numbers, tightestOnly: [.antigravity, .codex, .claude]))
+            row(Layout(limits: .numbers, scrolls: true))
         }
         .agentsFrame(height: Self.height)
     }
 
-    private func row(codex: [CodexAccountUsage], named: Bool, codexCompact: Bool, claude: [ClaudeUsage], local: [LocalModelServer],
-                     compact: Bool, compactButtons: Bool, localCompact: Bool = false, codexFirstOnly: Bool = false,
-                     claudeFirstOnly: Bool = false, scrolls: Bool = false) -> some View {
-        let cards = cards(codex: codex, named: named, codexCompact: codexCompact, claude: claude, local: local, compact: compact,
-                          localCompact: localCompact, codexFirstOnly: codexFirstOnly, claudeFirstOnly: claudeFirstOnly)
+    private func row(_ layout: Layout) -> some View {
+        let cards = cards(layout)
             // 사용량 카드를 누르면 계정 한눈에 보기
             .contentShape(Rectangle())
             .onTapGesture { pane = pane == .accounts ? .session : .accounts }
         return HStack(spacing: 8) {
-            if scrolls {
+            if layout.scrolls {
                 ScrollView(.horizontal, showsIndicators: false) { cards }
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 cards
                 Spacer(minLength: 0)
             }
-            buttons(compact: compactButtons)
+            buttons(compact: layout.hasCompactButtons)
         }
     }
 
-    /// named: Codex 계정이 여럿이라 카드에 계정 이름을 붙인다
-    private func cards(codex: [CodexAccountUsage], named: Bool, codexCompact: Bool, claude: [ClaudeUsage], local: [LocalModelServer],
-                       compact: Bool, localCompact: Bool, codexFirstOnly: Bool, claudeFirstOnly: Bool) -> some View {
-        HStack(spacing: 8) {
+    private func cards(_ layout: Layout) -> some View {
+        let codex = Self.signedIn(usage.codex.filter { $0.login != nil || !$0.windows.isEmpty }, isSignedOut: \.isSignedOut)
+        let claude = Self.signedIn(usage.claude, isSignedOut: \.isSignedOut)
+        let local = usage.local.filter { !$0.models.isEmpty }
+        return HStack(spacing: 8) {
             // 계정이 하나면 큰 막대, 여럿이면 Claude처럼 한 카드에 계정마다 한 줄
-            if named {
-                CodexLimitsCard(accounts: codex, firstOnly: codexFirstOnly)
-            } else if let account = codex.first {
-                if let limits = account.usage, limits.primary != nil || limits.secondary != nil {
-                    CodexUsageCard(usage: limits, compact: codexCompact,
-                                   name: account.account != ".codex" ? AgentsStyle.accountName(account.account) : nil)
-                } else {
-                    // 로그인은 했지만 아직 Codex를 쓰지 않아 한도 기록이 없다
-                    CodexLimitsCard(accounts: [account])
-                }
+            if codex.count == 1, let account = codex.first, let limits = account.usage, !limits.windows.isEmpty {
+                CodexUsageCard(usage: limits, isWide: layout.isCodexWide, density: layout.density(.codex),
+                               name: account.account != ".codex" ? AgentsStyle.accountName(account.account) : nil)
+            } else if !codex.isEmpty {
+                CodexLimitsCard(accounts: codex, density: layout.density(.codex))
             }
             if !claude.isEmpty {
                 switch display {
-                case .limits: ClaudeLimitsCard(accounts: claude, firstOnly: claudeFirstOnly)
-                case .cost: ClaudeUsageCard(accounts: claude, compact: compact)
+                case .limits: ClaudeLimitsCard(accounts: claude, density: layout.density(.claude))
+                case .cost: ClaudeUsageCard(accounts: claude, compact: layout.isCostCompact)
                 }
             }
             if let antigravity = usage.antigravity, !antigravity.groups.isEmpty {
-                AntigravityLimitsCard(usage: antigravity)
+                AntigravityLimitsCard(usage: antigravity, density: layout.density(.antigravity))
             }
-            if !local.isEmpty { LocalModelsCard(servers: local, compact: localCompact) }
+            if !local.isEmpty, layout.local != .hidden { LocalModelsCard(servers: local, compact: layout.local == .summary) }
         }
-        .fixedSize()
+        // 폭만 내용에 맞춘다. 높이는 줄 높이를 채워야 두 줄짜리 카드의 글자가 테두리에 붙지 않는다
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// 로그인이 풀린 계정은 보여줄 사용량이 없으니 뺀다 (계정 화면에는 "로그인 필요"로 나온다). 모두 풀렸으면 그걸 알 수 있게 남긴다.
+    /// 로그인된 계정은 한도 기록이 아직 없어도 빼지 않는다
+    private static func signedIn<Account>(_ accounts: [Account], isSignedOut: (Account) -> Bool) -> [Account] {
+        let active = accounts.filter { !isSignedOut($0) }
+        return active.isEmpty ? accounts : active
     }
 
     private func buttons(compact: Bool) -> some View {
@@ -130,101 +141,98 @@ struct AgentsUsageStrip: View {
     }
 }
 
-/// Codex 5시간 · 주간 한도: 쓴 비율 막대와 초기화까지 남은 시간
+/// 한도를 얼마나 촘촘하게 보여줄지
+private enum LimitsDensity {
+    /// "5시간 ▬▬ 12%"
+    case bars
+    /// "5시간 12%"
+    case numbers
+    /// 가장 많이 찬 한도 하나만, 숫자로 ("주간 61%")
+    case tightest
+}
+
+/// 한도 여러 개를 나란히
+private struct LimitGauges: View {
+    let windows: [UsageWindow]
+    let density: LimitsDensity
+
+    var body: some View {
+        ForEach(density == .tightest ? [windows.tightest(at: Date())].compactMap { $0 } : windows) { window in
+            LimitGauge(window: window, hasBar: density == .bars)
+        }
+    }
+}
+
+/// Codex 계정이 하나일 때: 5시간 · 주간 한도 막대와 초기화까지 남은 시간
 private struct CodexUsageCard: View {
     let usage: CodexUsage
-    let compact: Bool
-    /// 계정이 여럿이면 계정 이름 ("account2")
+    let isWide: Bool
+    let density: LimitsDensity
+    /// 기본 폴더가 아니면 계정 이름 ("account2")
     var name: String?
 
     var body: some View {
         HStack(spacing: 10) {
             UsageCardTitle(kind: .codex, title: "Codex", detail: name ?? usage.plan)
-            if compact {
-                HStack(spacing: 8) {
-                    ForEach([usage.primary, usage.secondary].compactMap { $0 }, id: \.windowMinutes) { LimitGauge(window: $0) }
-                }
+            if isWide {
+                ForEach(usage.windows) { AccountUsageBar(window: $0).agentsFrame(width: 124) }
             } else {
-                if let primary = usage.primary { WindowGauge(window: primary) }
-                if let secondary = usage.secondary { WindowGauge(window: secondary) }
+                HStack(spacing: 8) { LimitGauges(windows: usage.windows, density: density) }
             }
         }
         .padding(.horizontal, 10)
         .frame(maxHeight: .infinity)
         .background(AgentsStyle.cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .help("Codex\(name.map { " · \($0)" } ?? "") 사용 한도 · \(AgentsStyle.ago(usage.updatedAt)) 기록")
+        .help("Codex\(name.map { " · \($0)" } ?? "") 사용 한도 · \(AgentsStyle.ago(usage.updatedAt)) 확인")
     }
 }
 
-private struct WindowGauge: View {
-    let window: UsageWindow
-
-    var body: some View {
-        let now = Date()
-        // 초기화 시각이 지났으면 기록된 비율은 지난 구간 것이다
-        let isReset = window.resetsAt.map { $0 <= now } ?? false
-        let percent = isReset ? 0 : window.usedPercent
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(AgentsStyle.windowName(minutes: window.windowMinutes))
-                    .agentsFont(size: 9.5)
-                    .foregroundStyle(.secondary)
-                Text("\(Int(percent.rounded()))%")
-                    .agentsFont(size: 11, weight: .semibold)
-                    .monospacedDigit()
-                Spacer(minLength: 6)
-                if let resetsAt = window.resetsAt {
-                    Text(isReset ? "초기화됨" : "\(AgentsStyle.until(resetsAt, now: now)) 초기화")
-                        .agentsFont(size: 9)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.1))
-                    Capsule().fill(AgentsStyle.usageColor(percent))
-                        .frame(width: max(geo.size.width * min(percent / 100, 1), 3))
-                }
-            }
-            .frame(height: 4)
-        }
-        .agentsFrame(width: 124)
-    }
-}
-
-/// 작은 한도 막대 한 줄: "5시간 ▬▬ 12%". 초기화 시각은 마우스를 올리면 보인다
+/// 작은 한도 한 칸: "5시간 ▬▬ 12%". 초기화 시각은 마우스를 올리면 보인다
 private struct LimitGauge: View {
     let window: UsageWindow
+    let hasBar: Bool
 
     var body: some View {
         let now = Date()
-        let isReset = window.resetsAt.map { $0 <= now } ?? false
-        let percent = isReset ? 0 : window.usedPercent
+        let percent = window.percent(at: now)
         HStack(spacing: 4) {
-            Text(AgentsStyle.windowName(minutes: window.windowMinutes))
+            Text(AgentsStyle.windowName(window))
                 .agentsFont(size: 9.5)
                 .foregroundStyle(.secondary)
                 .fixedSize()
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(AgentsStyle.usageColor(percent))
-                    .frame(width: max(30 * min(percent / 100, 1), 2))
+            // 줄마다 이름 길이가 달라도 막대와 숫자는 칸 오른쪽에 맞춘다
+            Spacer(minLength: 0)
+            if hasBar {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.1))
+                    if let percent {
+                        Capsule().fill(AgentsStyle.usageColor(percent))
+                            .frame(width: max(30 * min(percent / 100, 1), 2))
+                    }
+                }
+                .frame(width: 30, height: 3)
             }
-            .frame(width: 30, height: 3)
-            Text("\(Int(percent.rounded()))%")
+            Text(AgentsStyle.percent(percent))
                 .agentsFont(size: 10.5, weight: .semibold)
                 .monospacedDigit()
-                .agentsFrame(width: 30, alignment: .trailing)
+                .foregroundStyle(numberColor(percent))
+                .fixedSize()
+                .agentsFrame(width: hasBar ? 28 : nil, alignment: .trailing)
         }
-        .help(help(now: now, isReset: isReset))
+        .help(help(now: now, isKnown: percent != nil))
     }
 
-    private func help(now: Date, isReset: Bool) -> String {
-        let name = AgentsStyle.windowName(minutes: window.windowMinutes)
+    /// 막대가 없으면 많이 찬 한도를 숫자 색으로 알린다
+    private func numberColor(_ percent: Double?) -> Color {
+        guard let percent else { return .white.opacity(0.45) }
+        return hasBar || percent < 50 ? .white : AgentsStyle.usageColor(percent)
+    }
+
+    private func help(now: Date, isKnown: Bool) -> String {
+        let name = AgentsStyle.windowName(window)
+        guard isKnown else { return "\(name) 한도 · 초기화됨 · 그 뒤 사용량은 아직 확인 못 함" }
         guard let resetsAt = window.resetsAt else { return "\(name) 한도" }
-        return isReset ? "\(name) 한도 · 초기화됨" : "\(name) 한도 · \(AgentsStyle.until(resetsAt, now: now)) 초기화"
+        return "\(name) 한도 · \(AgentsStyle.until(resetsAt, now: now)) 초기화"
     }
 }
 
@@ -235,6 +243,8 @@ private struct AccountLimitsCard: View {
         /// 계정 이름 (기본 계정 하나뿐이면 nil)
         var name: String?
         var windows: [UsageWindow]
+        /// 한도가 없을 때 보일 글자와 설명
+        var emptyText = "한도 정보 없음"
         var emptyHelp: String
     }
 
@@ -243,8 +253,7 @@ private struct AccountLimitsCard: View {
     let detail: String?
     let rows: [Row]
     let help: String
-    /// 계정마다 막대 하나만 (5시간, 없으면 첫 한도). 자리가 모자랄 때
-    var firstOnly = false
+    let density: LimitsDensity
 
     /// 이 줄 수까지는 스크롤 없이 보인다 (사용량 줄 높이에 두 줄이 들어간다)
     private static let visibleRows = 2
@@ -277,14 +286,14 @@ private struct AccountLimitsCard: View {
                             .fixedSize()
                     }
                     if row.windows.isEmpty {
-                        Text("한도 정보 없음")
+                        Text(row.emptyText)
                             .agentsFont(size: 9.5)
                             .foregroundStyle(.tertiary)
                             .fixedSize()
-                            .gridCellColumns(2)
+                            .gridCellColumns(density == .tightest ? 1 : 2)
                             .help(row.emptyHelp)
                     } else {
-                        ForEach(shown(row.windows), id: \.windowMinutes) { LimitGauge(window: $0) }
+                        LimitGauges(windows: row.windows, density: density)
                     }
                 }
             }
@@ -292,55 +301,49 @@ private struct AccountLimitsCard: View {
     }
 }
 
-extension AccountLimitsCard {
-    func shown(_ windows: [UsageWindow]) -> [UsageWindow] {
-        guard firstOnly else { return windows }
-        return [windows.first { $0.windowMinutes == 300 } ?? windows.first].compactMap { $0 }
-    }
-}
-
 /// Codex 계정이 여럿일 때: 계정마다 5시간 · 주간 (무료 요금제는 30일) 한도
 private struct CodexLimitsCard: View {
     let accounts: [CodexAccountUsage]
-    var firstOnly = false
+    let density: LimitsDensity
 
     var body: some View {
         AccountLimitsCard(
             kind: .codex, title: "Codex", detail: accounts.count > 1 ? "계정 \(accounts.count)개" : nil,
             rows: accounts.map { account in
-                .init(id: account.home, name: AgentsStyle.accountName(account.account),
-                      windows: [account.usage?.primary, account.usage?.secondary].compactMap { $0 },
-                      emptyHelp: "이 계정의 Codex 사용 기록 없음")
+                .init(id: account.home, name: AgentsStyle.accountName(account.account), windows: account.windows,
+                      emptyText: account.isSignedOut ? "로그인 필요" : "한도 정보 없음",
+                      emptyHelp: account.isSignedOut ? AgentsStyle.signInHelp(.codex, dir: account.home) : "이 계정의 Codex 사용 기록 없음")
             },
             help: (["Codex 사용 한도"] + accounts.map { account in
-                let plan = (account.login?.plan ?? account.usage?.plan).map { " · \($0)" } ?? ""
-                let date = account.usage.map { " · \(AgentsStyle.ago($0.updatedAt)) 기록" } ?? ""
-                return "\(AgentsStyle.accountName(account.account))\(plan)\(date)"
+                ([AgentsStyle.accountName(account.account), account.plan] + [account.usage.map { "\(AgentsStyle.ago($0.updatedAt)) 확인" }])
+                    .compactMap { $0 }.joined(separator: " · ")
             }).joined(separator: "\n"),
-            firstOnly: firstOnly)
+            density: density)
     }
 }
 
 /// Antigravity CLI: 모델 묶음(Gemini, Claude · GPT)마다 한 줄
 private struct AntigravityLimitsCard: View {
     let usage: AntigravityUsage
+    let density: LimitsDensity
 
     var body: some View {
         AccountLimitsCard(
             kind: .antigravity, title: "Antigravity", detail: nil,
             rows: usage.groups.map { group in
                 .init(id: group.name, name: AntigravityQuota.shortName(group.name), windows: group.windows,
-                      emptyHelp: "agy -p /usage 결과에 한도 없음")
+                      emptyHelp: "agy usage 결과에 한도 없음")
             },
-            help: (["Antigravity 사용 한도 (agy -p /usage)", usage.email, "\(AgentsStyle.ago(usage.updatedAt)) 받음"].compactMap { $0 })
-                .joined(separator: "\n"))
+            help: (["Antigravity 사용 한도", usage.email, "\(AgentsStyle.ago(usage.updatedAt)) 확인"].compactMap { $0 })
+                .joined(separator: "\n"),
+            density: density)
     }
 }
 
-/// Claude 계정마다 구독의 5시간 · 주간 한도 (계정 하나에 한 줄)
+/// Claude 계정마다 구독의 5시간 · 주간 한도 (계정 하나에 한 줄). 모델별 한도는 설명과 계정 화면에
 private struct ClaudeLimitsCard: View {
     let accounts: [ClaudeUsage]
-    var firstOnly = false
+    let density: LimitsDensity
 
     var body: some View {
         AccountLimitsCard(
@@ -348,16 +351,17 @@ private struct ClaudeLimitsCard: View {
             rows: accounts.map { account in
                 .init(id: account.account,
                       name: accounts.count > 1 || account.account != ".claude" ? AgentsStyle.accountName(account.account) : nil,
-                      windows: account.limits,
-                      emptyHelp: "연결 설정에서 Claude Code 연결 후 표시")
+                      windows: account.limits.accountWide,
+                      emptyText: account.isSignedOut ? "로그인 필요" : "한도 정보 없음",
+                      emptyHelp: account.isSignedOut ? AgentsStyle.signInHelp(.claude, dir: account.configDir) : "Claude Code에서 한도를 받지 못함")
             },
-            help: help, firstOnly: firstOnly)
+            help: help, density: density)
     }
 
     private var help: String {
         let lines = accounts.compactMap { account -> String? in
-            guard let date = account.limitsUpdatedAt else { return nil }
-            return "\(AgentsStyle.accountName(account.account)): \(AgentsStyle.ago(date)) 받음"
+            guard let date = account.limitsUpdatedAt, !account.limits.isEmpty else { return nil }
+            return "\(AgentsStyle.accountName(account.account)): \(AgentsStyle.limitSummary(account.limits)) · \(AgentsStyle.ago(date)) 확인"
         }
         return (["Claude 구독 한도"] + lines).joined(separator: "\n")
     }

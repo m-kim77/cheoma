@@ -79,7 +79,7 @@ struct AgentsSetupPane: View {
                     SetupDone(text: targets.count > 1 ? "계정 \(targets.count)개 연결됨" : "연결됨")
                 } else {
                     SetupDetail(text: "연결됨 · \(occupied.map { AgentsStyle.accountName($0.configDir.lastPathComponent) }.joined(separator: ", ")): "
-                                + "다른 프로그램이 상태 줄 사용 중 · 구독 한도 받을 수 없음")
+                                + "상태 줄은 다른 프로그램이 사용 중")
                 }
             } else {
                 VStack(alignment: .leading, spacing: 3) {
@@ -214,7 +214,7 @@ struct AgentsLauncherPane: View {
     @State private var pickedFolder: String?
     /// Claude를 띄울 계정 (설정 폴더). 고르지 않으면 한도가 가장 넉넉한 계정
     @State private var configDir: String?
-    /// Codex를 띄울 계정 (CODEX_HOME 폴더). 고르지 않으면 5시간 한도가 가장 넉넉한 계정
+    /// Codex를 띄울 계정 (CODEX_HOME 폴더). 고르지 않으면 한도가 가장 넉넉한 계정
     @State private var codexHome: String?
 
     var body: some View {
@@ -312,10 +312,10 @@ struct AgentsLauncherPane: View {
         return store.launchableAgents.first
     }
 
-    /// 고른 계정, 아니면 5시간 한도를 가장 적게 쓴 계정
+    /// 고른 계정, 아니면 한도가 가장 넉넉한 계정
     private var selectedConfigDir: String? {
         if let configDir { return configDir }
-        return store.usage.claude.min { Self.fiveHourPercent($0) < Self.fiveHourPercent($1) }?.configDir
+        return store.usage.claude.min { Self.load($0.limits, isSignedOut: $0.isSignedOut) < Self.load($1.limits, isSignedOut: $1.isSignedOut) }?.configDir
     }
 
     private func selectedDir(for kind: AgentKind) -> String? {
@@ -328,45 +328,32 @@ struct AgentsLauncherPane: View {
 
     private var selectedCodexHome: String? {
         if let codexHome { return codexHome }
-        return store.usage.codex.min { Self.fiveHourPercent($0) < Self.fiveHourPercent($1) }?.home
+        return store.usage.codex.min { Self.load($0.windows, isSignedOut: $0.isSignedOut) < Self.load($1.windows, isSignedOut: $1.isSignedOut) }?.home
     }
 
-    private static func fiveHourPercent(_ account: CodexAccountUsage) -> Double {
-        guard let window = [account.usage?.primary, account.usage?.secondary].compactMap({ $0 }).first(where: { $0.windowMinutes == 300 })
-        else { return 100 }
-        return (window.resetsAt.map { $0 <= Date() } ?? false) ? 0 : window.usedPercent
+    /// 계정이 얼마나 찼는지: 가장 많이 찬 한도 (5시간이 비어 있어도 주간이 차면 못 쓴다). 모르는 계정은 뒤로, 로그인이 풀린 계정은 맨 뒤로
+    private static func load(_ windows: [UsageWindow], isSignedOut: Bool) -> Double {
+        if isSignedOut { return .infinity }
+        let now = Date()
+        return windows.accountWide.tightest(at: now)?.percent(at: now) ?? 100
     }
 
     private func codexAccountButton(_ account: CodexAccountUsage) -> some View {
-        let isSelected = account.home == selectedCodexHome
-        let hasLimit = account.usage?.primary != nil || account.usage?.secondary != nil
-        let percent = hasLimit ? " \(Int(Self.fiveHourPercent(account).rounded()))%" : ""
-        return Button { codexHome = account.home } label: {
-            Text(AgentsStyle.accountName(account.account) + percent)
-                .agentsFont(size: 10.5, weight: .semibold)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 9)
-                .agentsFrame(height: 24)
-                .background(.white.opacity(isSelected ? 0.2 : 0.07), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(isSelected ? 0.35 : 0), lineWidth: 1))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help([account.login?.email, account.login?.plan].compactMap { $0 }.joined(separator: " · "))
-    }
-
-    private static func fiveHourPercent(_ account: ClaudeUsage) -> Double {
-        guard let window = account.limits.first(where: { $0.windowMinutes == 300 }) else { return 100 }
-        return (window.resetsAt.map { $0 <= Date() } ?? false) ? 0 : window.usedPercent
+        accountButton(name: account.account, isSelected: account.home == selectedCodexHome, windows: account.windows,
+                      isSignedOut: account.isSignedOut, details: [account.login?.email, account.plan]) { codexHome = account.home }
     }
 
     private func accountButton(_ account: ClaudeUsage) -> some View {
-        let isSelected = account.configDir == selectedConfigDir
-        let percent = account.limits.isEmpty ? "" : " \(Int(Self.fiveHourPercent(account).rounded()))%"
-        return Button { configDir = account.configDir } label: {
-            Text(AgentsStyle.accountName(account.account) + percent)
+        accountButton(name: account.account, isSelected: account.configDir == selectedConfigDir, windows: account.limits,
+                      isSignedOut: account.isSignedOut, details: [account.email, account.plan]) { configDir = account.configDir }
+    }
+
+    /// "기본 · 주간 61%"
+    private func accountButton(name: String, isSelected: Bool, windows: [UsageWindow], isSignedOut: Bool, details: [String?],
+                               select: @escaping () -> Void) -> some View {
+        let limit = isSignedOut ? "로그인 필요" : AgentsStyle.tightestLimit(windows)
+        return Button(action: select) {
+            Text([AgentsStyle.accountName(name), limit].compactMap { $0 }.joined(separator: " · "))
                 .agentsFont(size: 10.5, weight: .semibold)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -378,8 +365,9 @@ struct AgentsLauncherPane: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help([account.email, account.plan].compactMap { $0 }.joined(separator: " · ") + (percent.isEmpty ? "" : " · 5시간 한도\(percent) 사용"))
+        .help((details + [windows.isEmpty ? nil : AgentsStyle.limitSummary(windows)]).compactMap { $0 }.joined(separator: " · "))
     }
+
     private var selectedFolder: String? { folder ?? folders.first }
     private var canLaunch: Bool { store.isTmuxAvailable && selectedKind != nil && selectedFolder != nil }
 

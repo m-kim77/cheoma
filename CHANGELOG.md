@@ -2,6 +2,25 @@
 
 What changed in each release of Cheoma. Downloads are on the [Releases](https://github.com/m-kim77/cheoma/releases) page, and the [README](README.md#update) explains how to update.
 
+## Unreleased
+
+### Fixed
+
+- **Subscription limits were stale or wrong.** They came only from what terminal sessions leave on disk, so use in the Claude and ChatGPT desktop apps, on the web or on another device never showed, and a limit that had reset was shown as 0% no matter how much you had used since. While the agents tab is open, Cheoma now asks the installed `claude`, `codex` and `agy` for the current numbers. No model is called, and Settings › 에이전트 has a switch to turn it off.
+- A limit whose reset time has passed shows "–" until the new number arrives.
+- The Claude 5-hour limit no longer disappears when its window resets, and an idle session redrawing its status line no longer replaces newer limits with old ones.
+- Accounts that need signing in again say so instead of showing their last limits, including a Codex login the server no longer accepts. Limits cached for a previous sign-in in the same folder are ignored.
+- Antigravity shows its new 5-hour limit before the weekly one, and Cheoma no longer leaves a log file in agy's folder each time it checks.
+- Checking Antigravity's limits no longer makes `agy` update itself. While the tab is closed, `agy` is asked only after you have used it instead of every 15 minutes, because it starts your MCP servers each time.
+- Claude's estimated API cost uses each model's own cache-read price, leaves web searches out when learning prices, counts fast mode, and falls back to the published prices when there is nothing to learn from yet. The 5-hour cost covers the real 5-hour window.
+- A CLI that quits right after starting can no longer take Cheoma down with it.
+
+### Changed
+
+- Model-specific weekly limits, such as Claude's Fable limit, appear in the accounts view.
+- The usage strip keeps both the 5-hour and weekly numbers when space is tight, and shows the fuller limit when only one fits.
+- New agents default to the account with the most room in all its limits, not just the 5-hour one.
+
 ## 0.3.0 (2026-11-23)
 
 ### Added

@@ -237,9 +237,10 @@ private struct UpdateSettings: View {
 
 // MARK: - 에이전트
 
-private struct AgentSettings: View {
+struct AgentSettings: View {
     @ObservedObject var agents: AgentStore
     @AppStorage(ClaudeUsageDisplay.defaultsKey) private var usageDisplay = ClaudeUsageDisplay.limits
+    @AppStorage(AgentStore.asksLimitsKey) private var asksLimits = true
 
     var body: some View {
         Form {
@@ -308,10 +309,15 @@ private struct AgentSettings: View {
                     ForEach(ClaudeUsageDisplay.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                Toggle(isOn: $asksLimits) {
+                    Text("CLI에서 한도 확인")
+                    Text("에이전트 탭이 열려 있는 동안 claude, codex, agy로 확인 · agy는 사용한 뒤 닫혀 있어도 확인")
+                }
             } header: {
                 Text("사용량 표시")
             } footer: {
-                Text(usageDisplay == .limits ? "5시간 · 주간 한도 사용률" : "API 가격 환산 · 구독 요금제는 청구되지 않음")
+                Text((usageDisplay == .limits ? "5시간 · 주간 한도 사용률" : "API 가격 환산 · 구독 요금제는 청구되지 않음")
+                     + "\n한도 확인에는 모델을 호출하지 않습니다. 끄면 터미널에서 마지막으로 사용한 때의 한도가 표시됩니다.")
             }
         }
         .formStyle(.grouped)
@@ -417,7 +423,7 @@ private struct AccountSettings: View {
                 Section {
                     LabeledContent("이메일", value: account.email ?? "-")
                     LabeledContent("요금제", value: account.plan ?? "-")
-                    limits(account.limits, updatedAt: account.limitsUpdatedAt)
+                    limits(account.limits, isSignedOut: account.isSignedOut, updatedAt: account.limitsUpdatedAt)
                     LabeledContent("실행 중인 세션", value: "\(agents.sessions.filter { $0.account == account.account && $0.state != .exited }.count)개")
                     LabeledContent("설정 폴더", value: AgentsStyle.abbreviated(account.configDir))
                     LabeledContent("실행 명령") {
@@ -433,8 +439,8 @@ private struct AccountSettings: View {
                 Section {
                     LabeledContent("로그인", value: codex.login?.mode == "chatgpt" ? "ChatGPT 계정" : (codex.login?.mode == "apikey" ? "API 키" : "-"))
                     LabeledContent("이메일", value: codex.login?.email ?? "-")
-                    LabeledContent("요금제", value: (codex.login?.plan ?? codex.usage?.plan).map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "-")
-                    limits([codex.usage?.primary, codex.usage?.secondary].compactMap { $0 }, updatedAt: codex.usage?.updatedAt)
+                    LabeledContent("요금제", value: codex.plan.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "-")
+                    limits(codex.windows, isSignedOut: codex.isSignedOut, updatedAt: codex.usage?.updatedAt)
                     LabeledContent("폴더", value: AgentsStyle.abbreviated(codex.home))
                     LabeledContent("실행 명령") {
                         Text(AgentResume.launchCommand(.codex, configDir: codex.home))
@@ -451,31 +457,33 @@ private struct AccountSettings: View {
             AddAccountSection(agents: agents, kinds: addKinds, kind: $addKind, plan: addPlan)
         }
         .formStyle(.grouped)
-        .onAppear { reloadAddPlan() }
+        .onAppear {
+            reloadAddPlan()
+            agents.showLimits()
+        }
         .onChange(of: shownAddKind) { reloadAddPlan() }
         // 계정 추가가 끝나면(폴더 · alias가 생기면) 알림이 뜬다: 그때 다음 번호로 넘어간다
         .onChange(of: agents.message) { reloadAddPlan() }
     }
 
     @ViewBuilder
-    private func limits(_ windows: [UsageWindow], updatedAt: Date?) -> some View {
+    private func limits(_ windows: [UsageWindow], isSignedOut: Bool, updatedAt: Date?) -> some View {
         if windows.isEmpty {
-            LabeledContent("한도", value: "정보 없음")
+            LabeledContent("한도", value: isSignedOut ? "로그인 필요" : "정보 없음")
         }
-        ForEach(windows, id: \.windowMinutes) { window in
-            let isReset = window.resetsAt.map { $0 <= Date() } ?? false
-            let percent = isReset ? 0 : window.usedPercent
+        ForEach(windows) { window in
+            let percent = window.percent(at: Date())
             LabeledContent {
                 HStack(spacing: 8) {
-                    ProgressView(value: min(percent, 100), total: 100)
-                        .tint(AgentsStyle.usageColor(percent))
+                    ProgressView(value: min(percent ?? 0, 100), total: 100)
+                        .tint(AgentsStyle.usageColor(percent ?? 0))
                         .frame(width: 140)
-                    Text("\(Int(percent.rounded()))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                    Text(AgentsStyle.percent(percent)).monospacedDigit().frame(width: 40, alignment: .trailing)
                 }
             } label: {
-                Text("\(AgentsStyle.windowName(minutes: window.windowMinutes)) 한도")
+                Text("\(AgentsStyle.windowName(window)) 한도")
                 if let resetsAt = window.resetsAt {
-                    Text(isReset ? "초기화됨" : "\(AgentsStyle.until(resetsAt)) 초기화")
+                    Text(percent == nil ? "초기화됨" : "\(AgentsStyle.until(resetsAt)) 초기화")
                 }
             }
         }

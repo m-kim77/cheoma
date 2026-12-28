@@ -24,12 +24,18 @@ enum AgentResume {
     /// 기본 설정 폴더(~/.claude)면 CLAUDE_CONFIG_DIR를 붙이지 않는다. 기본 계정의 로그인 정보는 ~/.claude.json에 있어서
     /// CLAUDE_CONFIG_DIR=~/.claude로 띄우면 로그인이 안 된 것처럼 된다
     static func isDefault(configDir: String, home: String = NSHomeDirectory()) -> Bool {
-        URL(fileURLWithPath: configDir).standardizedFileURL.path == URL(fileURLWithPath: home + "/.claude").standardizedFileURL.path
+        isSamePath(configDir, home + "/.claude")
     }
 
     /// 기본 Codex 폴더(~/.codex)면 CODEX_HOME을 붙이지 않는다
     static func isDefault(codexHome: String, home: String = NSHomeDirectory()) -> Bool {
-        URL(fileURLWithPath: codexHome).standardizedFileURL.path == URL(fileURLWithPath: home + "/.codex").standardizedFileURL.path
+        isSamePath(codexHome, home + "/.codex")
+    }
+
+    /// 설정 폴더 목록은 링크를 푼 경로라서, 기본 폴더가 링크(dotfiles 저장소 등)여도 같은 폴더로 본다
+    private static func isSamePath(_ a: String, _ b: String) -> Bool {
+        let paths = [a, b].map { URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path }
+        return paths[0] == paths[1]
     }
 
     /// 새로 띄우는 명령. Claude는 계정(설정 폴더)을, Codex는 계정(CODEX_HOME)을 고를 수 있다

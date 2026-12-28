@@ -304,6 +304,37 @@ final class ClaudeStatusLineTests: XCTestCase {
         XCTAssertNil(ClaudeStatusLine.load(account: ".claude", home: home))
     }
 
+    /// 쉬는 세션도 권한 모드를 바꾸거나 초기화 시각이 지나면 상태 줄을 다시 그린다. 그때 오는 한도는 그 세션이 마지막으로 응답받은 때(몇 시간 전) 값이다
+    func testRedrawOfAnIdleSessionDoesNotReplaceNewerLimits() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("cheoma-limits-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        func receive(session: String, apiTime: Int, fiveHour: Int, at seconds: TimeInterval) {
+            let json = #"{"session_id":"\#(session)","cost":{"total_api_duration_ms":\#(apiTime)},"rate_limits":{"five_hour":{"used_percentage":\#(fiveHour),"resets_at":1793431200}}}"#
+            ClaudeStatusLine.receive(Data(json.utf8), account: ".claude", date: Date(timeIntervalSince1970: seconds), home: home)
+        }
+        func saved() -> Double? { ClaudeStatusLine.load(account: ".claude", home: home)?.windows.first?.usedPercent }
+        receive(session: "idle", apiTime: 1_000, fiveHour: 12, at: 1_793_420_000)
+        receive(session: "busy", apiTime: 9_000, fiveHour: 60, at: 1_793_425_000)
+        receive(session: "idle", apiTime: 1_000, fiveHour: 12, at: 1_793_426_000)
+        XCTAssertEqual(saved(), 60)
+        XCTAssertEqual(ClaudeStatusLine.load(account: ".claude", home: home)?.updatedAt, Date(timeIntervalSince1970: 1_793_425_000))
+        // 그 세션이 새로 응답을 받으면 그 값이 새것이다 (한도를 초기화했으면 줄어들 수도 있다)
+        receive(session: "idle", apiTime: 2_500, fiveHour: 3, at: 1_793_427_000)
+        XCTAssertEqual(saved(), 3)
+    }
+
+    /// Claude Code는 초기화가 지난 구간을 빼고 넘긴다. 5시간 줄이 통째로 사라지지 않게 남겨 둔다
+    func testWindowMissingFromAnUpdateIsKept() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("cheoma-limits-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        ClaudeStatusLine.receive(Data(input.utf8), account: ".claude", date: Date(timeIntervalSince1970: 1_793_420_000), home: home)
+        ClaudeStatusLine.receive(Data(#"{"rate_limits":{"seven_day":{"used_percentage":71,"resets_at":1793685600}}}"#.utf8), account: ".claude",
+                                 date: Date(timeIntervalSince1970: 1_793_432_000), home: home)
+        let loaded = try XCTUnwrap(ClaudeStatusLine.load(account: ".claude", home: home))
+        XCTAssertEqual(loaded.windows.map(\.windowMinutes), [300, 10_080])
+        XCTAssertEqual(loaded.windows.map(\.usedPercent), [12, 71])
+    }
+
     func testLiveSessionFile() throws {
         let json = #"{"pid":30114,"sessionId":"d4eab328","cwd":"/x","status":"waiting","statusUpdatedAt":1793427614159}"#
         let live = try XCTUnwrap(ClaudeStatusLine.liveSession(json: Data(json.utf8), account: ".claude"))
@@ -527,6 +558,15 @@ final class LocalModelTests: XCTestCase {
 
 /// agy -p /usage --output-format json 읽기 (agy 1.4.12에서 받은 모양)
 final class AntigravityQuotaTests: XCTestCase {
+    /// 한도를 물었다고 agy가 스스로 업데이트하면 안 된다. 물려받은 값보다 우선하고, 다른 변수는 그대로 둔다
+    func testAskingDoesNotUpdateTheCLI() {
+        let environment = AntigravityQuota.environment(executable: "/opt/tools/agy",
+                                                       base: ["PATH": "/usr/bin", "AGY_CLI_DISABLE_AUTO_UPDATE": "false", "HTTPS_PROXY": "http://proxy:8080"])
+        XCTAssertEqual(environment["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
+        XCTAssertEqual(environment["HTTPS_PROXY"], "http://proxy:8080")
+        XCTAssertEqual(environment["PATH"]?.hasPrefix("/opt/tools:/usr/bin"), true)
+    }
+
     func testParseUsage() throws {
         let json = """
         {"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[
@@ -541,6 +581,30 @@ final class AntigravityQuotaTests: XCTestCase {
         XCTAssertEqual(groups[0].windows.first?.resetsAt, ISO8601DateFormatter().date(from: "2026-11-08T16:40:04Z"))
         XCTAssertEqual(groups.map { AntigravityQuota.shortName($0.name) }, ["Gemini", "Claude · GPT"])
         XCTAssertNil(AntigravityQuota.parse(Data("error: not logged in".utf8)))
+    }
+
+    /// agy 1.6부터 5시간 한도도 온다. 주간이 먼저 오지만 다른 에이전트처럼 짧은 구간부터 보여준다. 안 쓴 구간은 reset_time이 없다
+    func testFiveHourLimitComesBeforeWeekly() throws {
+        let json = """
+        {"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+          {"name":"Gemini Models","buckets":[
+            {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.38116052746772766,"reset_time":"2026-12-27T23:11:00Z"},
+            {"id":"gemini-5h","window":"5h","remaining_fraction":0.49083858728408813,"reset_time":"2026-12-22T20:26:09Z"}]},
+          {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}
+        """
+        let groups = try XCTUnwrap(AntigravityQuota.parse(Data(json.utf8)))
+        XCTAssertEqual(groups.map { $0.windows.map(\.windowMinutes) }, [[300, 10_080], [300, 10_080]])
+        XCTAssertEqual(groups[0].windows.map { Int($0.usedPercent.rounded()) }, [51, 62])
+        XCTAssertEqual(groups[1].windows.map(\.usedPercent), [0, 0])
+        XCTAssertNil(groups[1].windows[0].resetsAt)
+    }
+
+    /// 로그인한 계정은 agy 로그에만 있다
+    func testEmailFromLog() {
+        let log = "I1223 04:57:51 server.go:1] start\nI1223 04:57:51 server_oauth.go:385] applyAuthResult: email=a@example.com, authMethod=consumer, quotaProject=\n"
+        XCTAssertEqual(AntigravityQuota.email(inLog: log), "a@example.com")
+        XCTAssertNil(AntigravityQuota.email(inLog: "applyAuthResult: email=, authMethod=consumer"))
+        XCTAssertNil(AntigravityQuota.email(inLog: "no account"))
     }
 
     func testConversationRecordFields() throws {

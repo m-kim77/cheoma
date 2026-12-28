@@ -3,12 +3,15 @@ import Foundation
 /// 에이전트 기록 파일에서 사용량과 최근 세션을 읽는다 (내 맥 안의 파일만, 네트워크 없음).
 /// - Codex: ~/.codex/sessions/**/rollout-*.jsonl 의 token_count 이벤트 → rate_limits (5시간 · 1주 사용 %, 리셋 시각)
 /// - Claude Code: ~/.claude*/projects/**/*.jsonl (설정 폴더마다 계정 하나) → 오늘 · 지금 5시간 구간의 비용과 토큰, 세션 제목
+/// 파일에 남은 한도는 이 맥의 터미널에서 마지막으로 쓴 때 값이라, CLI에 물은 값(`AgentLimitsPoller`)을 받아 새것을 고른다.
 /// 파일마다 어디까지 읽었는지 기억해서 바뀐 부분만 이어서 읽는다. 바뀐 게 없으면 파일 상태만 확인한다. 백그라운드 큐에서 부른다
 final class AgentUsageReader {
     /// 이 시간 안에 바뀐 Claude 기록만 읽는다 (오늘 + 진행 중인 5시간 구간을 찾으려면 그 앞의 빈 시간까지 필요하다)
     static let usageWindow: TimeInterval = 48 * 3_600
     static let recentWindow: TimeInterval = 24 * 3_600
     static let blockLength: TimeInterval = 5 * 3_600
+    /// 로그인이 없다는 답보다 상태 줄을 믿는 시간
+    private static let statusLineTrust: TimeInterval = 24 * 3_600
     static let maxRecentSessions = 30
 
     private let home: String
@@ -21,7 +24,8 @@ final class AgentUsageReader {
     var modelIndexes: [String: Int] = [:]
     var modelNames: [String] = []
     private var costSamples: [String: (stat: JSONLFile.Stat, sample: CostStateSample?)] = [:]
-    private var rates: [String: Double] = [:]
+    /// 배운 모델별 단가. 한 번 배운 것은 그 세션이 목록에서 밀려나도 둔다
+    private var rates: [String: ClaudeRate] = [:]
 
     // Codex (폴더마다)
     private var codexHomes: [String: CodexHome] = [:]
@@ -38,10 +42,10 @@ final class AgentUsageReader {
         self.environment = environment
     }
 
-    func read() -> AgentUsage {
+    /// live: CLI에 물은 계정별 한도 (설정 폴더 · CODEX_HOME 경로 → 한도)
+    func read(live: [String: LimitSnapshot] = [:], now: Double = Date().timeIntervalSince1970) -> AgentUsage {
         lock.lock()
         defer { lock.unlock() }
-        let now = Date().timeIntervalSince1970
         var usage = AgentUsage()
         var sessions: [RecordedSession] = []
 
@@ -57,7 +61,7 @@ final class AgentUsageReader {
             guard let account = claudeAccounts[dir],
                   FileManager.default.fileExists(atPath: dir + "/projects") || FileManager.default.fileExists(atPath: dir + "/.claude.json")
             else { continue }
-            usage.claude.append(summarize(account, now: now))
+            usage.claude.append(summarize(account, live: live[dir], now: now))
             sessions += recentSessions(account, now: now)
         }
 
@@ -65,10 +69,10 @@ final class AgentUsageReader {
         for dir in codexDirs {
             let state = codexHomes[dir] ?? CodexHome(dir: dir)
             codexHomes[dir] = state
-            let limits = refreshCodex(state, now: now, sessions: &sessions)
+            let recorded = refreshCodex(state, now: now, sessions: &sessions)
             let login = codexAccount(codexHome: dir)
-            guard login != nil || limits != nil else { continue }
-            usage.codex.append(CodexAccountUsage(account: state.name, home: dir, login: login, usage: limits))
+            guard login != nil || recorded != nil else { continue }
+            usage.codex.append(Self.codexAccount(CodexAccountUsage(account: state.name, home: dir, login: login, usage: recorded), live: live[dir]))
         }
         codexHomes = codexHomes.filter { codexDirs.contains($0.key) }
 
@@ -97,15 +101,17 @@ final class AgentUsageReader {
 
     // MARK: - 설정 폴더
 
-    /// Claude Code 설정 폴더들: $CLAUDE_CONFIG_DIR, ~/.claude, 그리고 projects/가 있는 ~/.claude-* (계정마다 하나)
+    /// Claude Code 설정 폴더들: $CLAUDE_CONFIG_DIR, ~/.claude, 그리고 projects/가 있는 ~/.claude-* (계정마다 하나).
+    /// 링크로 이어진 폴더도 사용자가 쓰는 경로 그대로 준다: Claude Code는 로그인을 CLAUDE_CONFIG_DIR 글자 그대로의 이름으로 키체인에 둔다
     static func claudeConfigDirs(home: URL, environment: [String: String]) -> [URL] {
         let manager = FileManager.default
         var result: [URL] = []
         func add(_ url: URL) {
-            let standardized = url.standardizedFileURL.resolvingSymlinksInPath()
+            let standardized = url.standardizedFileURL
+            let target = standardized.resolvingSymlinksInPath().path
             var isDirectory: ObjCBool = false
-            guard manager.fileExists(atPath: standardized.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                  !result.contains(where: { $0.path == standardized.path }) else { return }
+            guard manager.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue,
+                  !result.contains(where: { $0.resolvingSymlinksInPath().path == target }) else { return }
             result.append(standardized)
         }
         add(home.appendingPathComponent(".claude"))
@@ -252,56 +258,89 @@ final class AgentUsageReader {
             costSamples = costSamples.filter { wanted.contains($0.key) }
             changed = true
         }
-        if changed || rates.isEmpty { rates = Self.learnRates(from: costSamples.values.compactMap(\.sample)) }
+        if changed { rates.merge(ClaudePricing.learnRates(from: costSamples.values.compactMap(\.sample))) { _, new in new } }
     }
 
-    private func modelRates() -> [Double?] {
-        modelNames.map { Self.rate(for: $0, in: rates) }
+    private func modelRates() -> [ClaudeRate?] {
+        modelNames.map { ClaudePricing.rate(for: $0, learned: rates) }
     }
 
-    private func summarize(_ account: ClaudeAccount, now: Double) -> ClaudeUsage {
+    private func summarize(_ account: ClaudeAccount, live: LimitSnapshot?, now: Double) -> ClaudeUsage {
+        let info = claudeAccount(configDir: account.dir)
+        let name = URL(fileURLWithPath: account.dir).lastPathComponent
+        let statusLine = ClaudeStatusLine.load(account: name, home: URL(fileURLWithPath: home))
+        let limits = Self.claudeLimits(live: live, cached: info?.cachedLimits,
+                                       statusLine: statusLine.map { LimitSnapshot(windows: $0.windows, date: $0.updatedAt) })
+        let cost = cost(of: account, fiveHour: limits?.windows.accountWide.first { $0.windowMinutes == 300 }, now: now)
+        return ClaudeUsage(account: name, todayCostUSD: cost.today, todayTokens: cost.todayTokens,
+                           blockCostUSD: cost.block, blockStartedAt: cost.blockStart, blockEndsAt: cost.blockStart?.addingTimeInterval(Self.blockLength),
+                           limits: limits?.windows ?? [], limitsUpdatedAt: limits?.date,
+                           // 구독이 아닌 계정(API 키 · Console)도 한도가 없다. 요금제가 적혀 있을 때만 로그인이 풀린 것이다
+                           isSignedOut: limits?.isSignedOut == true && info?.plan != nil,
+                           configDir: account.dir, email: info?.email, plan: info?.plan)
+    }
+
+    /// 서버에서 받은 값(CLI에 물은 것, Claude Code가 저장해 둔 것) 중 새것에, 그 뒤에 온 상태 줄 값을 합친다
+    static func claudeLimits(live: LimitSnapshot?, cached: LimitSnapshot?, statusLine: LimitSnapshot?) -> LimitSnapshot? {
+        let fetched = [live, cached].compactMap { $0 }.max { $0.date < $1.date }
+        // 요즘 터미널 세션이 한도를 받았는데 로그인이 없다고 하면, 로그인이 셸 환경(토큰 변수)에만 있는 것이다
+        if let statusLine, let fetched, fetched.isSignedOut, fetched.date.timeIntervalSince(statusLine.date) < statusLineTrust { return statusLine }
+        guard let statusLine, statusLine.date > (fetched?.date ?? .distantPast) else { return fetched }
+        guard let fetched else { return statusLine }
+        // 상태 줄 파일에는 초기화가 지나 빠진 구간이 옛 값으로 남아 있다 (ClaudeStatusLine.receive). 서버에서 받은 값을 덮지 않게 뺀다
+        let current = statusLine.windows.filter { $0.percent(at: statusLine.date) != nil }
+        return LimitSnapshot(windows: UsageWindow.merging(fetched.windows, with: current), date: statusLine.date)
+    }
+
+    /// Codex 기록은 그 시각의 서버 값이라 믿을 수 있다: 기록과 물은 값 중 새것
+    private static func codexAccount(_ recorded: CodexAccountUsage, live: LimitSnapshot?) -> CodexAccountUsage {
+        guard let live, live.date > (recorded.usage?.updatedAt ?? .distantPast) else { return recorded }
+        var account = recorded
+        account.isSignedOut = live.isSignedOut && recorded.login?.mode != "apikey"
+        account.usage = live.isSignedOut ? nil : CodexUsage(primary: live.windows.first, secondary: live.windows.dropFirst().first,
+                                                            plan: live.plan, updatedAt: live.date)
+        return account
+    }
+
+    private struct ClaudeCost {
+        var today = 0.0
+        var todayTokens = 0
+        var block = 0.0
+        var blockStart: Date?
+    }
+
+    /// 오늘과 지금 5시간 구간의 비용. 구독의 실제 구간(fiveHour)을 알면 그 구간으로, 모르면 ccusage처럼 셈한다
+    private func cost(of account: ClaudeAccount, fiveHour: UsageWindow?, now: Double) -> ClaudeCost {
         let rates = modelRates()
         let todayStart = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: now)).timeIntervalSince1970
-        var todayCost = 0.0
-        var todayTokens = 0
-        // ccusage와 같은 5시간 구간: 앞 요청과 5시간 넘게 떨어졌거나 구간이 5시간을 넘으면 새 구간. 시작은 정시로 내린다
-        var blockStart: Double?
-        var blockCost = 0.0
+        let resets = fiveHour?.resetsAt?.timeIntervalSince1970 ?? 0
+        let blockStart = resets > now ? resets - Self.blockLength : estimatedBlockStart(account, now: now)
+        var result = ClaudeCost(blockStart: blockStart.map(Date.init(timeIntervalSince1970:)))
+        for record in account.records {
+            let cost = rates[record.model].map(record.billed.cost) ?? 0
+            if record.time >= todayStart {
+                result.today += cost
+                result.todayTokens += record.tokens
+            }
+            if let blockStart, record.time >= blockStart { result.block += cost }
+        }
+        return result
+    }
+
+    /// ccusage와 같은 5시간 구간: 앞 요청과 5시간 넘게 떨어졌거나 구간이 5시간을 넘으면 새 구간. 시작은 정시로 내린다. 진행 중인 구간이 없으면 nil
+    private func estimatedBlockStart(_ account: ClaudeAccount, now: Double) -> Double? {
+        // 구간은 앞에서부터 이어 셈하므로 48시간이 지난 기록이 빠질 때마다 시작이 밀린다. 진행 중인 구간은 정한 대로 둔다
+        if let known = account.blockStart, now < known + Self.blockLength { return known }
+        var start: Double?
         var lastTime = -Double.infinity
         for record in account.records {
-            let cost = (rates[record.model] ?? 0) * record.weight
-            if record.time >= todayStart {
-                todayCost += cost
-                todayTokens += record.tokens
+            if start.map({ record.time - $0 > Self.blockLength }) ?? true || record.time - lastTime > Self.blockLength {
+                start = (record.time / 3_600).rounded(.down) * 3_600
             }
-            if blockStart == nil || record.time - blockStart! > Self.blockLength || record.time - lastTime > Self.blockLength {
-                blockStart = (record.time / 3_600).rounded(.down) * 3_600
-                blockCost = 0
-            }
-            blockCost += cost
             lastTime = record.time
         }
-        var usage = ClaudeUsage(account: URL(fileURLWithPath: account.dir).lastPathComponent, todayCostUSD: todayCost, todayTokens: todayTokens,
-                                blockCostUSD: 0, blockStartedAt: nil, blockEndsAt: nil)
-        usage.configDir = account.dir
-        let info = claudeAccount(configDir: account.dir)
-        usage.email = info?.email
-        usage.plan = info?.plan
-        // 한도는 Cheoma 상태 줄이 받은 값과 Claude Code가 받아 둔 값 중 새것
-        if let limits = ClaudeStatusLine.load(account: usage.account, home: URL(fileURLWithPath: home)) {
-            usage.limits = limits.windows
-            usage.limitsUpdatedAt = limits.updatedAt
-        }
-        if let info, !info.limits.isEmpty, let fetched = info.limitsFetchedAt, fetched > (usage.limitsUpdatedAt ?? .distantPast) {
-            usage.limits = info.limits
-            usage.limitsUpdatedAt = fetched
-        }
-        if let blockStart, now - lastTime < Self.blockLength, now < blockStart + Self.blockLength {
-            usage.blockCostUSD = blockCost
-            usage.blockStartedAt = Date(timeIntervalSince1970: blockStart)
-            usage.blockEndsAt = Date(timeIntervalSince1970: blockStart + Self.blockLength)
-        }
-        return usage
+        account.blockStart = start.flatMap { now < $0 + Self.blockLength ? $0 : nil }
+        return account.blockStart
     }
 
     private func claudeAccount(configDir: String) -> AgentAccounts.Claude? {
@@ -330,19 +369,16 @@ final class AgentUsageReader {
 
     private func recentSessions(_ account: ClaudeAccount, now: Double) -> [RecordedSession] {
         let rates = modelRates()
-        var subagentWeights: [String: [Int: Double]] = [:]
+        var subagents: [String: [Int: ClaudeTokens]] = [:]
         for file in account.files.values where file.isSubagent {
-            subagentWeights[file.sessionID, default: [:]].merge(file.weights, uniquingKeysWith: +)
+            subagents[file.sessionID, default: [:]].merge(file.billed, uniquingKeysWith: +)
         }
         var result: [RecordedSession] = []
         for item in account.sessionFiles where item.stat.mtime >= now - Self.recentWindow {
             guard let file = account.files[item.path], file.hasMessages else { continue }
-            let weights = file.weights.merging(subagentWeights[file.sessionID] ?? [:], uniquingKeysWith: +)
-            var estimate: Double?
-            for (model, weight) in weights {
-                guard let rate = rates[model] else { continue }
-                estimate = (estimate ?? 0) + rate * weight
-            }
+            let billed = file.billed.merging(subagents[file.sessionID] ?? [:], uniquingKeysWith: +)
+            let costs = billed.compactMap { model, tokens in rates[model].map(tokens.cost) }
+            let estimate = costs.isEmpty ? nil : costs.reduce(0, +)
             // 끝난 세션은 cost-state가 정확하다. 이어 한 세션은 cost-state가 일부만 셀 수 있어서 큰 쪽을 쓴다
             let recorded = costSamples[item.path]?.sample?.totalCostUSD
             let cost: Double? = switch (estimate, recorded) {

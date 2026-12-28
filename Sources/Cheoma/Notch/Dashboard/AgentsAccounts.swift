@@ -81,14 +81,7 @@ private struct ClaudeAccountCard: View {
     var body: some View {
         AccountCard(mark: AgentMark(kind: .claude), tint: AgentsStyle.color(.claude), title: AgentsStyle.accountName(account.account), plan: account.plan,
                     email: account.email ?? "로그인 정보 없음") {
-            if account.limits.isEmpty {
-                Text("한도 정보 없음")
-                    .agentsFont(size: 9.5)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(account.limits, id: \.windowMinutes) { AccountUsageBar(window: $0) }
-            }
+            AccountLimitBars(windows: account.limits, isSignedOut: account.isSignedOut)
         } footer: {
             Text(footer)
         }
@@ -97,14 +90,15 @@ private struct ClaudeAccountCard: View {
 
     private var footer: String {
         var parts = [running > 0 ? "세션 \(running)개 실행 중" : "실행 중인 세션 없음"]
-        if let date = account.limitsUpdatedAt { parts.append("한도 \(AgentsStyle.ago(date)) 받음") }
+        if let date = account.limitsUpdatedAt { parts.append("\(AgentsStyle.ago(date)) 확인") }
         return parts.joined(separator: " · ")
     }
 
     private var help: String {
         let run = AgentResume.isDefault(configDir: account.configDir) ? "claude" : "CLAUDE_CONFIG_DIR=\(AgentsStyle.abbreviated(account.configDir)) claude"
-        return ["설정 폴더 \(AgentsStyle.abbreviated(account.configDir))", "실행: \(run)",
-                "오늘 \(AgentsStyle.tokens(account.todayTokens)) 토큰"].joined(separator: "\n")
+        return ([account.isSignedOut ? AgentsStyle.signInHelp(.claude, dir: account.configDir) : nil,
+                 "설정 폴더 \(AgentsStyle.abbreviated(account.configDir))", "실행: \(run)",
+                 "오늘 \(AgentsStyle.tokens(account.todayTokens)) 토큰"] as [String?]).compactMap { $0 }.joined(separator: "\n")
     }
 }
 
@@ -115,28 +109,38 @@ private struct CodexAccountCard: View {
 
     var body: some View {
         let login = account.login
-        let usage = account.usage
         AccountCard(mark: AgentMark(kind: .codex), tint: AgentsStyle.color(.codex), title: isOnly && account.account == ".codex" ? "Codex" : "Codex · \(AgentsStyle.accountName(account.account))",
-                    plan: (login?.plan ?? usage?.plan).map { $0.prefix(1).uppercased() + $0.dropFirst() },
+                    plan: account.plan.map { $0.prefix(1).uppercased() + $0.dropFirst() },
                     email: login?.email ?? (login?.mode == "apikey" ? "API 키로 로그인" : "로그인 정보 없음")) {
-            let windows = [usage?.primary, usage?.secondary].compactMap { $0 }
-            if windows.isEmpty {
-                Text("한도 정보 없음")
-                    .agentsFont(size: 9.5)
-                    .foregroundStyle(.tertiary)
-            } else {
-                ForEach(windows, id: \.windowMinutes) { AccountUsageBar(window: $0) }
-            }
+            AccountLimitBars(windows: account.windows, isSignedOut: account.isSignedOut)
         } footer: {
             Text(([running > 0 ? "세션 \(running)개 실행 중" : "실행 중인 세션 없음"]
-                  + [usage.map { "한도 \(AgentsStyle.ago($0.updatedAt)) 기록" }].compactMap { $0 }).joined(separator: " · "))
+                  + [account.usage.map { "\(AgentsStyle.ago($0.updatedAt)) 확인" }].compactMap { $0 }).joined(separator: " · "))
         }
-        .help(["\(login?.mode == "chatgpt" ? "ChatGPT 계정으로 로그인 · " : "")\(AgentsStyle.abbreviated(account.home))/auth.json",
-               "실행: \(AgentResume.launchCommand(.codex, configDir: account.home))"].joined(separator: "\n"))
+        .help(([account.isSignedOut ? AgentsStyle.signInHelp(.codex, dir: account.home) : nil,
+                "\(login?.mode == "chatgpt" ? "ChatGPT 계정으로 로그인 · " : "")\(AgentsStyle.abbreviated(account.home))/auth.json",
+                "실행: \(AgentResume.launchCommand(.codex, configDir: account.home))"] as [String?]).compactMap { $0 }.joined(separator: "\n"))
     }
 }
 
-/// Antigravity CLI: 모델 묶음마다 주간 한도
+/// 계정 카드 안의 한도 막대들. 없으면 이유
+private struct AccountLimitBars: View {
+    let windows: [UsageWindow]
+    let isSignedOut: Bool
+
+    var body: some View {
+        if windows.isEmpty {
+            Text(isSignedOut ? "로그인 필요" : "한도 정보 없음")
+                .agentsFont(size: 9.5)
+                .foregroundStyle(isSignedOut ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            ForEach(windows) { AccountUsageBar(window: $0) }
+        }
+    }
+}
+
+/// Antigravity CLI: 모델 묶음마다 5시간 · 주간 한도
 private struct AntigravityAccountCard: View {
     let usage: AntigravityUsage
     let running: Int
@@ -145,19 +149,17 @@ private struct AntigravityAccountCard: View {
         AccountCard(mark: AgentMark(kind: .antigravity), tint: AgentsStyle.color(.antigravity), title: "Antigravity", plan: nil,
                     email: usage.email ?? "로그인 정보 없음") {
             ForEach(usage.groups, id: \.name) { group in
-                ForEach(group.windows, id: \.windowMinutes) { window in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(AntigravityQuota.shortName(group.name))
-                            .agentsFont(size: 9)
-                            .foregroundStyle(.tertiary)
-                        AccountUsageBar(window: window)
-                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(AntigravityQuota.shortName(group.name))
+                        .agentsFont(size: 9)
+                        .foregroundStyle(.tertiary)
+                    AccountLimitBars(windows: group.windows, isSignedOut: false)
                 }
             }
         } footer: {
-            Text("\(running > 0 ? "세션 \(running)개 실행 중" : "실행 중인 세션 없음") · 한도 \(AgentsStyle.ago(usage.updatedAt)) 받음")
+            Text("\(running > 0 ? "세션 \(running)개 실행 중" : "실행 중인 세션 없음") · \(AgentsStyle.ago(usage.updatedAt)) 확인")
         }
-        .help("agy -p /usage에서 받은 한도")
+        .help("agy usage에서 받은 한도")
     }
 }
 
@@ -253,28 +255,29 @@ private struct AccountCard<Bars: View, Footer: View>: View {
     }
 }
 
-/// "5시간 13% ▬▬▬▬ 2시간 뒤 초기화"
+/// "5시간 13% ▬▬▬▬ 2시간 뒤 초기화". 초기화 시각이 지났으면 새로 받을 때까지 "–"와 빈 막대 (0%라고 하면 그 뒤에 쓴 만큼이 틀린다)
 struct AccountUsageBar: View {
     let window: UsageWindow
 
     var body: some View {
         let now = Date()
-        let isReset = window.resetsAt.map { $0 <= now } ?? false
-        let percent = isReset ? 0 : window.usedPercent
+        let percent = window.percent(at: now)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(AgentsStyle.windowName(minutes: window.windowMinutes))
+                Text(AgentsStyle.windowName(window))
                     .agentsFont(size: 9.5)
                     .foregroundStyle(.secondary)
-                Text("\(Int(percent.rounded()))%")
+                    .lineLimit(1)
+                Text(AgentsStyle.percent(percent))
                     .agentsFont(size: 11, weight: .semibold)
                     .monospacedDigit()
+                    .fixedSize()
                 Spacer(minLength: 6)
                 if let resetsAt = window.resetsAt {
                     // 좁으면 "초기화"를 뺀다
                     ViewThatFits(in: .horizontal) {
-                        Text(isReset ? "초기화됨" : "\(AgentsStyle.until(resetsAt, now: now)) 초기화")
-                        Text(isReset ? "초기화됨" : AgentsStyle.until(resetsAt, now: now))
+                        Text(percent == nil ? "초기화됨" : "\(AgentsStyle.until(resetsAt, now: now)) 초기화")
+                        Text(percent == nil ? "초기화됨" : AgentsStyle.until(resetsAt, now: now))
                     }
                     .agentsFont(size: 9)
                     .foregroundStyle(.tertiary)
@@ -284,8 +287,10 @@ struct AccountUsageBar: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.1))
-                    Capsule().fill(AgentsStyle.usageColor(percent))
-                        .frame(width: max(geo.size.width * min(percent / 100, 1), 3))
+                    if let percent {
+                        Capsule().fill(AgentsStyle.usageColor(percent))
+                            .frame(width: max(geo.size.width * min(percent / 100, 1), 3))
+                    }
                 }
             }
             .frame(height: 4)
@@ -410,7 +415,7 @@ struct AgentsRecordDetail: View {
     }
 }
 
-/// 이어서 하기 단추들: 같은 계정으로, 또는 다른 Claude 계정으로 (그 계정의 5시간 한도도 같이 보여준다)
+/// 이어서 하기 단추들: 같은 계정으로, 또는 다른 Claude 계정으로 (그 계정에서 가장 많이 찬 한도도 같이 보여준다)
 struct AgentsResumeOptions: View {
     let target: AgentResume.Target
     let currentAccount: String?
@@ -479,11 +484,7 @@ struct AgentsResumeOptions: View {
         let current = currentAccount ?? accounts.first { $0.configDir == target.configDir }?.account
         return accounts.map { account in
             let isCurrent = account.account == current
-            let fiveHour = account.limits.first { $0.windowMinutes == 300 }
-            let percent = fiveHour.map { window -> String in
-                let reset = window.resetsAt.map { $0 <= Date() } ?? false
-                return " · 5시간 \(reset ? 0 : Int(window.usedPercent.rounded()))%"
-            } ?? ""
+            let percent = account.isSignedOut ? " · 로그인 필요" : (AgentsStyle.tightestLimit(account.limits).map { " · \($0)" } ?? "")
             let name = AgentsStyle.accountName(account.account)
             return Option(title: isCurrent ? "이어서 하기" : "\(name)로 이어서\(percent)",
                           symbol: isCurrent ? "play.fill" : "arrow.triangle.swap",
@@ -501,11 +502,7 @@ struct AgentsResumeOptions: View {
         let currentHome = target.configDir ?? accounts.first { AgentResume.isDefault(codexHome: $0.home) }?.home
         return accounts.map { account in
             let isCurrent = account.home == currentHome
-            let windows = [account.usage?.primary, account.usage?.secondary].compactMap { $0 }
-            let percent = (windows.first { $0.windowMinutes == 300 } ?? windows.first).map { window -> String in
-                let reset = window.resetsAt.map { $0 <= Date() } ?? false
-                return " · \(AgentsStyle.windowName(minutes: window.windowMinutes)) \(reset ? 0 : Int(window.usedPercent.rounded()))%"
-            } ?? ""
+            let percent = account.isSignedOut ? " · 로그인 필요" : (AgentsStyle.tightestLimit(account.windows).map { " · \($0)" } ?? "")
             let name = AgentsStyle.accountName(account.account)
             return Option(title: isCurrent ? "이어서 하기" : "\(name)로 이어서\(percent)",
                           symbol: isCurrent ? "play.fill" : "arrow.triangle.swap",

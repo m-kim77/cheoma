@@ -108,13 +108,20 @@
 - 훅: Claude Code는 이벤트 JSON을 stdin으로, Codex notify는 JSON을 마지막 인자로 준다. 훅 프로세스는 셸(`sh -c`)을 거쳐 뜨므로 부모를 몇 단계 올라가 에이전트 프로세스의 tty · pid를 찾고, 분산 알림(`DistributedNotificationCenter`)으로 앱에 넘긴다. Claude는 UserPromptSubmit · SessionStart 훅의 stdout을 대화에 넣으므로 아무것도 출력하지 않는다. Codex의 notify는 프로그램 하나만 받는다 (이 맥은 Codex Computer Use가 쓰고 있다).
 - SwiftUI `.clipped()`는 그림만 자르고 누르는 자리(hit test)는 자르지 않는다. 맨 아래에 맞춰 그리는 긴 터미널 미리보기가 위로 넘쳐서 위쪽 버튼들의 클릭을 먹었다 (10/31). 보기만 하는 큰 글자는 `.allowsHitTesting(false)`.
 - 노치 클릭은 `Cheoma --click-test`로 확인한다: 같은 패널을 화면 밖에 띄우고 `NSEvent.mouseEvent`를 `panel.sendEvent`로 바로 넣는다 (마우스 커서는 그대로). `--grid`는 버튼 둘레를 촘촘히, `--key`는 키 창이 될 수 있는 상태로. 실제로 터미널에 글자를 보내는 버튼(선택지 · 보내기)은 누르지 않는다.
-- Claude 구독 한도(5시간 · 주간)는 기록 파일에 없고 상태 줄 명령의 입력 JSON에만 있다: `rate_limits.five_hour/seven_day.used_percentage, resets_at`(초). 세션에서 첫 요청을 보내기 전에는 `rate_limits`가 아예 없다 (10/31 확인). 상태 줄 명령은 자주 불리는데 Cheoma 실행 파일은 처음만 0.4초, 그 뒤 0.01초.
+- Claude 상태 줄 명령의 입력 JSON에 구독 한도가 있다: `rate_limits.five_hour/seven_day.used_percentage, resets_at`(초). 세션에서 첫 요청을 보내기 전에는 `rate_limits`가 아예 없다 (10/31 확인). 상태 줄 명령은 자주 불리는데 Cheoma 실행 파일은 처음만 0.4초, 그 뒤 0.01초. 조심할 것 셋 (12/23): 터미널 세션에서만 돈다(데스크톱 앱에서는 안 온다), 초기화 시각이 지난 구간은 빼고 넘긴다, 쉬는 세션도 권한 모드를 바꾸는 등으로 다시 그리면서 마지막 응답 때 값을 또 보낸다. 그래서 `cost.total_api_duration_ms`가 그대로인 세션의 값은 저장하지 않는다.
+- **계정 한도는 CLI에 묻는다 (12/23, `AgentLimitsPoller`)**. 파일에 남은 값은 이 맥의 터미널에서 마지막으로 쓴 때 값이라 데스크톱 앱 · 웹 · 다른 기기에서 쓴 만큼이 빠진다. 이 맥에서는 사흘 전 98%가 남아 있다가 초기화 시각이 지나자 0%로 보였다 (실제 23%). 모두 모델을 부르지 않는다.
+  - Claude: `claude -p --input-format stream-json --output-format stream-json --verbose`에 제어 요청 `{"type":"control_request","request_id":…,"request":{"subtype":"get_usage","skip_behaviors":true}}`. 답의 `rate_limits.limits[]`에 `kind`(session · weekly_all · weekly_scoped) · `percent` · `percent_precise` · `resets_at`. `percent`는 소수 값을 올림한 정수이고 `/usage`에 나오는 숫자라 이걸 쓴다 (3.4 → 4, 75.1 → 76. agy는 남은 비율을 반올림한다), 로그인이 없으면 `rate_limits_available: false`. `skip_behaviors`가 없으면 며칠 치 기록을 훑느라 CPU 2.7초, 있으면 0.35초에 CPU 0.2초 (2.1.353). `claude -p /usage`도 되지만 같은 이유로 느리다. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`을 켜면 서버에 묻지 않고 `.claude.json`의 `cachedUsageUtilization`(옛 값)으로 답한다. SDK가 쓰는 통로라 바뀔 수 있다. 모르는 요청이면 `unsupported_request` 오류가 오고, 그때는 파일에 남은 값을 쓴다
+  - Codex: `codex app-server`(stdio JSON-RPC)에 initialize → initialized → `account/rateLimits/read`. 셋을 한꺼번에 써도 되지만 답이 올 때까지 입력을 열어 둬야 한다. `rateLimitsByLimitId.codex.primary/secondary`의 usedPercent · windowDurationMins · resetsAt, planType. 로그인이 없으면 "authentication required" 오류. 다른 곳에서 로그아웃하면 `auth.json`은 그대로 남고 "… failed: 401 Unauthorized; … token_revoked" 오류가 온다 (12/28에 이 맥의 기본 계정). 둘 다 "로그인 필요"로 보여준다. `--disable plugins`를 붙인다: 켜 두면 뜰 때마다 플러그인 저장소에 `git ls-remote`를 하고 새 버전이 있으면 받아 온다. 0.7초, CPU 0.1초 (0.178)
+  - Antigravity: `agy usage --json` (1.5.22부터). 5시간(`5h`) · 주간 둘 다 온다. 안 쓴 구간은 `reset_time`이 없다. 5~7초. 부를 때마다 `~/.gemini/antigravity-cli/log/`에 파일이 생겨서(15분마다면 하루 96개) `--log-file`로 임시 파일에 쓰게 하고 지운다. 이메일은 그 로그의 `applyAuthResult: email=`에만 있다
+    - 물을 때 딸려 오는 일 둘 (12/28, 1.6.4). ① 새 버전이 있으면 스스로 업데이트한다: 앱을 켜자마자 묻는 바람에 1.6.1이 1.6.4로 바뀌었다. `AGY_CLI_DISABLE_AUTO_UPDATE=true`로 막는다 (1.6.2 전에는 정확히 `true`여야 듣는다). ② `~/.gemini/config/mcp_config.json`의 MCP 서버를 모두 켠다. 한 번만 끄는 방법은 없다 (`settings.json` 스키마 45개 키, `--settings`, 환경 변수 문서를 다 봤다). 그래서 닫혀 있을 때는 처음 한 번과 agy를 쓴 뒤에만 묻는다
+    - 이런 부작용은 CLI 자체의 답만 봐서는 안 보인다. 물을 때 뜨는 하위 프로세스를 `ps`로 0.05초마다 훑어야 보인다 (Claude는 `security`뿐)
+  - Finder에서 띄운 앱의 PATH는 `/usr/bin:/bin:/usr/sbin:/sbin`이라 npm으로 깐 codex(`#!/usr/bin/env node`)가 "env: node: No such file"로 끝난다. codex가 있는 폴더를 PATH 앞에 둔다. 먼저 끝난 프로세스의 파이프에 쓰면 SIGPIPE로 앱이 죽는다 (`F_SETNOSIGPIPE`로 막았다)
 - Claude Code는 돌고 있는 프로세스마다 `<설정 폴더>/sessions/<pid>.json`을 적는다: sessionId, cwd, status(`idle` 입력 기다림 · `busy` 작업 중 · `waiting` 권한 묻기), statusUpdatedAt(ms). 어느 설정 폴더에 있는지로 계정도 안다. 같은 폴더에서 여러 세션을 띄워도 이걸로 구분한다.
 - `sessions/<pid>.json`의 status는 한 차례 내내 `busy`로 남는다 (도구를 돌리는 사이에도). 화면(입력창은 일하는 중에도 보인다)이나 tty 출력으로 판단하면 작업 중 ↔ 입력 기다림을 오간다. 차례가 끝나 셸이 남아 있으면 `shell`이 몇 시간씩 남는다 (10/31 확인).
 - Claude Code는 손대지 않아도 혼자 돈다: 기다리는 동안 프롬프트 캐시가 끝나기 전에 대화를 줄이고("Compacted while idle … `idleCompaction`: false로 끔"), 돌아오면 요약(`away_summary`, /config에서 recap 끔)을 만든다. 이 맥 기록에서 이틀 동안 대화 줄이기 22번, 요약 144번. 이때는 UserPromptSubmit · Stop 훅이 오지 않는다.
 - 계정 정보: 기본 폴더(~/.claude)의 로그인은 홈의 `~/.claude.json`, 다른 폴더는 `<폴더>/.claude.json`의 `oauthAccount`(emailAddress, planDisplayName, organizationRateLimitTier "default_claude_max_20x"). `cachedUsageUtilization.utilization.five_hour/seven_day`에 Claude Code가 받아 둔 한도(utilization %, resets_at은 소수점 여섯 자리 ISO 문자열)와 `fetchedAtMs`. 그래서 기본 계정을 `CLAUDE_CONFIG_DIR=~/.claude`로 띄우면 로그인이 안 된 것처럼 된다 (이 변수를 붙이지 않는다).
 - 다른 계정으로 이어서 하기: `<설정 폴더>/projects/<작업 폴더 이름>/<세션 ID>.jsonl`을 다른 계정의 같은 자리로 복사하고 `CLAUDE_CONFIG_DIR=… claude --resume <ID>` (10/31 확인: 예전 대화가 그대로 나온다). 그 계정에서 처음 여는 폴더면 신뢰 창이 먼저 뜬다. Codex 로그인은 `~/.codex/auth.json`(auth_mode, id_token 안의 email · chatgpt_plan_type).
-- 사용량: Codex 한도는 rollout 기록의 `token_count` 이벤트(rate_limits)에서, Claude 비용은 기록의 토큰 수와 cost-state로 배운 모델별 단가로 계산한다. 처음 읽기는 릴리스 빌드에서 약 0.3초(48시간치), 그 뒤로는 바뀐 부분만 읽어 약 12ms.
+- 사용량: Codex 한도는 rollout 기록의 `token_count` 이벤트(rate_limits)와 물은 값 중 새것, Claude 비용은 기록의 토큰 수에 모델별 단가를 곱한다 (`ClaudePricing`). 단가는 cost-state로 배우고, 배운 게 없으면 공식 가격표를 쓴다. 출력 5배 · 캐시 쓰기 1.25배(5분) · 2배(1시간)는 모든 모델이 같지만 **캐시 읽기는 모델마다 다르다**: Fable · Mythos 5.1/5.2는 입력가의 0.025배, Opus · Sonnet 5.5/5.6은 0.05배, 나머지 0.1배 (12/23, cost-state 593개와 공식 가격표가 소수점까지 맞음). cost-state의 비용에는 웹 검색($0.01씩)이 섞여 있어서 배울 때 뺀다. Haiku 5.5는 프롬프트가 10만 토큰을 넘으면 5배인데 이건 셈하지 않는다 (금액이 작다). 처음 읽기는 릴리스 빌드에서 약 0.3초(48시간치), 그 뒤로는 바뀐 부분만 읽어 약 12ms.
 
 ## 성능
 
@@ -179,14 +186,16 @@ Spokenly처럼 말한 걸 붙여넣는 것과, 말한 걸 바로 LLM·에이전�
 |---|---|---|---|
 | ChatGPT | **된다.** "Sign in with ChatGPT" 플랜 사용(2026-09 DevDay). 오픈 소스·로컬 앱은 신청 없이 된다 (`client_id=dynamic_agent_client`, PKCE, 127.0.0.1 콜백) | 된다. 로컬·비상업 앱은 `codex exec --json`, `codex app-server`(stdio JSON-RPC, 실험) 허용 | 된다 |
 | Claude | 안 된다. 토큰을 꺼내 쓰는 건 금지이고 서버에서 막는다 | 회색, 배포 앱이면 금지 쪽. 로그인 도움말(11/22): "다른 사람을 위한 앱이면 API 키". 이용 정책(11/12): "소비자 구독으로 요청을 보내는 서비스" 금지 | 된다. 사용자가 자기 계정으로 수정 안 한 Claude Code를 쓰는 것 |
-| Gemini · Antigravity | 안 된다. 다른 도구로 로그인 재사용 시 계정 정지 사례(2026-02) | 안 된다. FAQ: 제3자 앱이 `agy -p`를 감싸는 건 소비자 플랜에서 지원 안 함 | 사용자가 직접 한 말만. 프로그램이 만든 글 · 자동 Enter는 안 됨 (포럼 답변) |
+| Gemini · Antigravity | 안 된다. 다른 도구로 로그인 재사용 시 계정 정지 사례(2026-02) | 된다 (12/23 다시 확인: FAQ가 바뀌어 수정하지 않은 agy를 `agy -p` 같은 지원되는 방법으로 부르는 건 허용. 11월에는 지원 안 함이라고 했다). OAuth 토큰을 직접 쓰거나, 다른 에이전트의 모델 대용으로 쓰거나, 계정을 나눠 쓰는 건 금지 | 사용자가 직접 한 말만. 프로그램이 만든 글 · 자동 Enter는 안 됨 (포럼 답변) |
 
 - ChatGPT 플랜 사용의 조건: Go·Plus·Pro·Business. Responses API만, `stream: true` · `store: false` 필수, system 역할 대신 `instructions`. 음성 입력 · 전사 API는 안 된다. 한도는 Codex와 같은 "ChatGPT Work · Codex" 몫에서 나가고 앱별 주간 한도(%)가 있다. 화면에 "Continue with ChatGPT" 버튼, "Using ChatGPT plan" 표시, "Manage usage"(ChatGPT 설정 › 사용량) 링크를 둬야 한다. 유료 · 호스팅 앱은 대기 명단.
 - Claude를 깨끗하게 쓰는 길: Max($100) · Ultra($200) · Team은 매달 API 크레딧이 있어서 Console API 키로 부르면 추가 비용이 없다 (Pro는 없음). 키는 Cheoma 키체인에 둔다. 뒤에서 `claude -p`를 쓰더라도 `--bare`는 구독 로그인을 안 읽어서 못 쓰고(`--safe-mode`를 쓴다), 문서에 "-p의 기본이 `--bare`가 된다"고 예고돼 있다. 첫 응답까지 3~6초(이슈 제보, 직접 재지 않음).
 - Google AI Pro · Ultra에는 매달 Google Cloud 크레딧이 붙어서 AI Studio의 Gemini API 키로 쓸 수 있다 ($5 선결제 필요, 금액은 출처마다 다름). Gemini CLI는 2026-06-18부터 구독 사용자를 받지 않는다.
 - 각 CLI에 자체 음성 입력이 생겼다: Claude Code `/voice`(한국어 `ko`, 한도에서 안 빠짐, 음성은 서버에서 전사), agy `/voice dictate`(F5), Copilot CLI. tmux에서 띄운 CLI 안에서 쓰는 거라 약관 걱정이 없다.
 - 에이전트에 말 넣는 공식 통로: `codex queue --thread <ID> --message <글>`, `claude agents --json`(상태 읽기, `~/.claude/jobs`는 안정된 인터페이스가 아님). 없으면 지금처럼 tmux `paste-buffer -p`.
-- 지금 코드에서 걸리는 것: `AntigravityQuota`의 `agy -p /usage`(모델은 안 부르지만 위 FAQ에 걸릴 수 있음), `~/.codex/auth.json`의 id_token을 읽는 것(밖으로 보내지는 않음, app-server `account/read` · `account/rateLimits/read`로 바꿀 수 있음).
+- 지금 코드에서 살필 것 (12/23)
+  - `~/.codex/auth.json`의 id_token에서 이메일 · 요금제를 읽는 것 (밖으로 보내지는 않음). app-server의 `account/read`로 바꿀 수 있고, 합치지 않은 `ead0633`에 그 코드가 있다. 한도는 app-server로 바꿨다 (app-server는 상업 · 호스팅 서비스에는 안 된다)
+  - Claude 한도를 `claude`에 묻는 것: 법적 고지는 제3자가 Claude.ai 로그인을 제공하거나 구독 자격으로 요청을 대신 보내거나 토큰을 모으는 걸 금지하고, 사용자가 자기 구독으로 수정하지 않은 Claude Code에 로그인하는 건 막지 않는다고 한다. 앱이 사용량만 묻는 경우는 적혀 있지 않다. 그래서 화면에 보일 때만 묻고, 토큰은 건드리지 않고, 설정에서 끌 수 있게 했다
 
 ### 받아쓰기 엔진 (한국어 + 영어 개발 용어)
 
