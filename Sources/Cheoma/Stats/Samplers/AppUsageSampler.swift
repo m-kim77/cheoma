@@ -10,7 +10,7 @@ struct AppUsage: Identifiable, Equatable {
     let bundlePath: String?
     /// 코어 1개를 다 쓰면 1 (활성 상태 보기의 % CPU와 같은 기준)
     var cpu: Double = 0
-    /// CPU가 이 앱을 돌리느라 쓴 전력 추정치 (GPU는 들어가지 않는다)
+    /// macOS가 프로세스마다 잰 CPU 에너지로 낸 전력 (GPU는 들어가지 않는다)
     var cpuWatts: Double = 0
     /// 활성 상태 보기의 '메모리'와 같은 값 (phys_footprint)
     var memory: UInt64 = 0

@@ -251,7 +251,7 @@ Something else? [Open an issue](https://github.com/m-kim77/cheoma/issues).
 
 - Fan control is tested on a MacBook Pro (M5 Max). M1 and M2 Macs may handle manual fan control differently; if the fans don't follow, Cheoma goes back to automatic within 8 seconds. MacBook Air has no fans, so it has no Fans tab.
 - Other apps' frame rates aren't available through public APIs, so only the display's refresh rate is shown.
-- The Apps tab shows only your own processes. System processes such as WindowServer and kernel_task can't be read without root. "CPU power" estimates each app's CPU share only, so GPU-heavy apps show less than they use.
+- The Apps tab shows only your own processes. System processes such as WindowServer and kernel_task can't be read without root. "CPU power" is the CPU energy macOS measures for each process, so it doesn't include power used by the GPU. GPU use per app isn't shown, because the numbers macOS gives for it aren't always right.
 - Cheoma uses about 0.2% CPU with the dashboard closed and about 1% with it open. Watching about 15 agent sessions adds about 0.5%.
 
 ## Build from source

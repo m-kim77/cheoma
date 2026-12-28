@@ -35,7 +35,7 @@
 |---|---|---|
 | CPU | `host_processor_info` | 코어별 tick 차이 |
 | 메모리 | `host_statistics64` | |
-| GPU 사용률 | IOAccelerator `PerformanceStatistics` › `Device Utilization %` | 활성 상태 보기와 같은 값. **꽉 차 있어도 낮게 나올 때가 있다** (아래) |
+| GPU 사용률 | IOAccelerator 아래 클라이언트의 `AppUsage` › `accumulatedGPUTime` | 모든 프로세스가 쓴 GPU 시간의 합. 드라이버의 `Device Utilization %`는 쓰지 않는다 (아래) |
 | 네트워크 | sysctl `NET_RT_IFLIST2` | 64비트 카운터. `en*`만 센다 (VPN이 같은 트래픽을 두 번 세지 않도록). 인터페이스마다 따로 뺀다 |
 | 디스크 속도 | IOBlockStorageDriver `Statistics` | 장치(레지스트리 번호)마다 따로 뺀다. 부모가 `…DiskImage…`인 DMG는 빼서 두 번 세지 않는다 |
 | 디스크 여유 | `volumeAvailableCapacityForImportantUsage` | Finder와 같은 기준. 느려서 1분에 한 번 |
@@ -44,12 +44,17 @@
 | 구성요소 전력 | IOReport "Energy Model" (`dlopen`) | CPU·GPU·ANE·메모리(DRAM+DCS+AMCC)·DISP·SoC 기타(AFR+FAB). 단위가 mJ/uJ/nJ로 섞여 있다. 합계는 SMC의 SoC 레일(`PHPS`)과 거의 같다 (M5 Max에서 91.9W / 92.6W). DISP는 디스플레이 컨트롤러뿐이고 백라이트는 안 들어간다 |
 | 온도 | SMC `Tp*`(CPU), `Tg*`(GPU), `TH0x`(SSD), `TB*T`(배터리) | GPU 키는 84개라 고르게 8개만 읽는다 |
 | 팬 | SMC `F{n}Ac` / `F{n}Mn` / `F{n}Mx` | 현재 / 최소 / 최대 RPM |
-
-- **`Device Utilization %`는 믿을 수 없을 때가 있다 (12/28, M5 Max, macOS 26.7.4).** 학습 작업 다섯 개가 GPU를 나눠 쓰는 동안 앱 기록에 10분 넘게 평균 6~17%로 남았는데, 같은 때 GPU 전력은 42~54W로 100%라고 나온 때(43~45W)보다 낮지 않았다. 한 시간 동안 GPU가 35W 넘게 쓴 측정 2,063번 중 36%가 50% 아래로 보였다. 읽는 순간의 값이라 1초 내내 깨어 있던 때에도 100, 0, 100으로 튄다.
-  - 더 정확한 값: IOReport "GPU Stats" › "GPU Performance States" › `GPUPH`에서 `OFF`가 아니었던 시간의 비율. 두 번 읽은 차이라 그 사이 평균이고, 구성요소 전력처럼 `sudo` 없이 읽힌다. 아직 앱에는 넣지 않았다
-  - 프로세스별 GPU 시간은 `ioreg -r -l -c AGXDeviceUserClient`의 `accumulatedGPUTime`(ns) 차이로 알 수 있다. 다른 계정 · 시스템 프로세스 것도 보인다
-  - 전력의 "기타"(시스템 전체 - SoC, 이 맥에서 부하가 클 때 30~40W)는 전압 변환 손실 · 팬 · SSD · 단자에 꽂은 기기 등이다. SMC에 `P`로 시작하는 값이 33개 읽히지만 대부분 이름의 뜻이 공개돼 있지 않다. 화면 밝기로 보이는 `PDBR`(3.3W) 정도만 더 나눌 수 있다
 | 배터리 | AppleSmartBattery 레지스트리 | 10초에 한 번, 충전기를 꽂거나 빼면 바로. 어댑터 정격도 그때 같이 |
+
+- **GPU 사용률은 프로세스들이 쓴 시간을 더한다 (12/28, M5 Max, macOS 26.7.4, `GPUSampler`).** 드라이버의 `Device Utilization %`(활성 상태 보기의 GPU 기록)는 믿을 수 없을 때가 있다. 학습 작업 다섯 개가 GPU를 나눠 쓰는 동안 앱 기록에 10분 넘게 평균 6~17%로 남았는데, 같은 때 GPU 전력은 42~54W로 100%라고 나온 때(43~45W)보다 낮지 않았다. 한 시간 동안 GPU가 35W 넘게 쓴 측정 2,063번 중 36%가 50% 아래로 보였다. 부하가 조금 줄었을 때는 거꾸로 높게 나왔다 (GPU가 깨어 있던 시간 80%, 드라이버 94%).
+  - 프로세스별 시간의 합은 GPU가 꽉 찼을 때 100±0.5%다. 다른 계정 · 시스템 프로세스 것도 권한 없이 읽힌다. 한 번 읽는 데 1ms쯤 (클라이언트 31개)
+  - 부하가 적거나 중간일 때도 맞는다: 4.9% 일한 작업이 5.0%로 적혔고, 합과 드라이버 평균이 39 · 53 · 87%와 38 · 54 · 91%로 비슷했다 (드라이버가 제대로 나올 때)
+  - 재는 사이에 끝난 프로세스가 마지막에 쓴 시간은 남지 않아 빠진다 (많아야 재는 간격 한 번 몫)
+  - IOReport의 GPU 작동 시간("GPU Stats" › "GPU Performance States" › `GPUPH`)은 쓰지 않는다. 빠진 시간을 이걸로 채워 봤다가 뺐다: 짧은 작업 사이에 쉬는 동안에도 깨어 있어서, 실제 33%일 때 `OFF`가 아닌 시간은 62%, 가장 느린 단계(P1)보다 빠르게 돈 시간은 55%였다. 부팅 뒤 6일 동안 54%가 깨어 있었는데 그때 떠 있던 앱들이 GPU를 쓴 시간은 9%였다
+- **앱별 GPU는 보여 주지 않는다 (12/28).** 만들어 봤는데 macOS가 적어 주는 값(`IOUserClientCreator`의 pid + `accumulatedGPUTime`, 활성 상태 보기의 % GPU)이 여럿이 나눠 쓸 때 맞지 않았다. 앱 탭에는 잰 값만 넣는다. 이 값으로 GPU 전력을 앱마다 나누는 것도 하지 않는다
+  - GPU가 꽉 찬 상태에서 잰 것: 거의 아무 일도 안 하는 작업을 초당 42번 보내는 프로세스가 실제로는 0.1%만 썼는데 3.3%로 적혔다. 같은 양의 일을 짧은 작업 40개로 보내면 123ms, 긴 작업 1개로 보내면 2ms로 적힌다. 작업을 끝낸 횟수를 따라가는 것으로 보인다. 모두 더한 값은 맞다
+  - 커널이 앱 묶음(coalition)마다 GPU 에너지(`coalition_info_resource_usage`의 41번째 값, nJ)도 적지만 같은 GPU 시간에서 나온 값이라 더 정확하지 않다 (3.0W ÷ 5.4% = GPU 전체 전력). `powermetrics --show-process-gpu`도 같은 기록을 읽을 것이다 (sudo가 필요해서 못 봤다)
+- 전력의 "기타"(시스템 전체 - SoC, 이 맥에서 부하가 클 때 30~40W)는 전압 변환 손실 · 팬 · SSD · 단자에 꽂은 기기 등이다. SMC에 `P`로 시작하는 값이 33개 읽히지만 대부분 이름의 뜻이 공개돼 있지 않다. 화면 밝기로 보이는 `PDBR`(3.3W) 정도만 더 나눌 수 있다
 
 - 누적 카운터의 속도(네트워크·디스크)는 장치마다 따로 빼고(`CounterRate`), 줄어든 카운터와 새 장치는 이번엔 0으로 본다. 합계로 빼던 때는 외장 디스크·USB 이더넷을 빼면 UInt64가 거꾸로 넘쳐 1.8e19 B/s가 기록 파일에 남았다 (이 맥의 기록에도 17개 있었다. 불러올 때 100GB/s 넘는 네트워크 값은 지운다).
 - 속도의 dt는 잠자기를 포함하는 단조 시계(`CLOCK_MONOTONIC_RAW`)로 재고, 10초(IOReport 30초)보다 길면 그 사이 평균은 버린다. 잠자기 뒤 첫 값이 0에 가깝게 기록되지 않게.
@@ -59,7 +64,7 @@
 
 - `proc_listallpids` + `proc_pid_rusage(RUSAGE_INFO_V6)`로 읽는다. 다른 계정 프로세스는 EPERM이라 내 계정 것만 읽힌다. 이 맥에서는 1004개 중 637개였고, 한 번 훑는 데 2.4ms 걸렸다.
 - `ri_user_time`·`ri_system_time`은 나노초가 아니라 mach 시간 단위다. Apple Silicon에서는 125/3을 곱해야 ns가 된다. `ps`의 누적 CPU 시간과 맞춰 확인했다.
-- `ri_energy_nj`는 프로세스가 쓴 CPU 에너지(nJ)이고 GPU는 들어가지 않는다. `ri_phys_footprint`는 활성 상태 보기의 '메모리'와 같은 값이다.
+- `ri_energy_nj`는 프로세스가 쓴 CPU 에너지(nJ)이고 GPU는 들어가지 않는다. 나눠서 셈한 값이 아니라 잰 값이다: 스레드 2 · 4 · 8개를 돌려 보니 CPU 전체 전력(IOReport)이 늘어난 만큼의 82 · 94 · 99%가 그 프로세스에 적혔다 (12/28). `ri_phys_footprint`는 활성 상태 보기의 '메모리'와 같은 값이다.
 - 앱으로 묶는 기준은 실행 파일 경로의 가장 바깥 `.app`이다 (크롬 도우미 → Google Chrome). 앱 밖 프로세스는 argv[0](`KERN_PROCARGS2`)의 첫 단어를 이름으로 쓴다. 실행 파일 이름이 `2.1.3` 같은 버전 번호인 CLI는 위 폴더 이름을 쓴다 (`…/tool/versions/2.1.3` → `tool`).
 - 앱 탭을 보고 있을 때만 2초마다 잰다.
 

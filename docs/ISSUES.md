@@ -16,7 +16,7 @@
 ## 나중에 (선택)
 
 - 대시보드를 열면 그래픽 메모리 약 190MB (닫으면 회수됨, 누수 아님). 10/31 `footprint`로 다시 재 보니 그래픽 187MB 중 128MB가 시스템이 필요하면 가져가는(reclaimable) 캐시였다. 큰 shadow나 Canvas 레이어 캐시로 보인다. 급하지 않다.
-- 디스크·GPU 샘플러가 tick마다 IOKit 매칭을 새로 한다 (`IORegistry.forEach`, `GPUSampler`). 각각 0.03ms 안팎이라 급하지 않다. 바꾸려면 매칭 알림(`IOServiceAddMatchingNotification`)으로 서비스 목록을 기억해 둔다.
+- 디스크·GPU 샘플러가 tick마다 IOKit 매칭을 새로 한다 (`IORegistry.forEach`, `GPUTimes`). 매칭은 각각 0.03ms 안팎이라 급하지 않다 (GPU는 클라이언트마다 쓴 시간을 읽는 데 1ms쯤 든다). 바꾸려면 매칭 알림(`IOServiceAddMatchingNotification`)으로 서비스 목록을 기억해 둔다.
 - `DashboardView`가 `StatsStore` 전체를 관찰한다. snapshot과 history가 매 tick 같이 바뀌어서 나눠도 다시 그리는 횟수는 거의 같다.
 - 도우미 watchdog은 자동 모드에서도 2초마다 깨어난다 (leeway 0.5초를 줬다). 수동일 때만 돌리게 바꿀 수 있다.
 - `--bench`는 릴리스 빌드에서도 동작한다. 성능은 릴리스 빌드로 재야 해서 일부러 둔다 (기록 파일은 이제 쓰지 않는다).

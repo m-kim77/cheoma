@@ -36,6 +36,17 @@ enum IORegistry {
         }
     }
 
+    /// 바로 아래(IOService 평면) 서비스마다 body를 부른다
+    static func forEachChild(of service: io_service_t, _ body: (io_service_t) -> Void) {
+        var iterator: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(service, kIOServicePlane, &iterator) == KERN_SUCCESS else { return }
+        defer { IOObjectRelease(iterator) }
+        while case let child = IOIteratorNext(iterator), child != 0 {
+            body(child)
+            IOObjectRelease(child)
+        }
+    }
+
     /// 장치를 뺐다 다시 꽂아도 겹치지 않는 레지스트리 번호
     static func entryID(of service: io_service_t) -> UInt64? {
         var id: UInt64 = 0
